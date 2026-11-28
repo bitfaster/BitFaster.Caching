@@ -31,7 +31,8 @@ namespace BitFaster.Caching.UnitTests.Lfu
         [Fact]
         public void EvictionPolicyCapacityReturnsCapacity()
         {
-            lfu.Policy.Eviction.Value.Capacity.Should().Be(capacity);
+            var policy = lfu.Policy;
+            (policy.WeightedEviction.Value?.Capacity ?? policy.Eviction.Value.Capacity).Should().Be(capacity);
         }
 
         [Fact]
@@ -159,7 +160,15 @@ namespace BitFaster.Caching.UnitTests.Lfu
 
             lfu.Count.Should().Be(20);
 
-            lfu.Policy.Eviction.Value.Trim(5);
+            var policy = lfu.Policy;
+            if (policy.WeightedEviction.HasValue)
+            {
+                policy.WeightedEviction.Value.Trim(5);
+            }
+            else
+            {
+                policy.Eviction.Value.Trim(5);
+            }
             DoMaintenance<int, int>(lfu);
 
             lfu.Count.Should().Be(15);
@@ -218,6 +227,64 @@ namespace BitFaster.Caching.UnitTests.Lfu
         internal override void DoMaintenance<K, V>(ICache<K, V> cache)
         {
             ((WeightedConcurrentLfu<K, V, WeightedAccessOrderNode<K, V>, WeightedAccessOrderPolicy<K, V, EventPolicy<K, V>>>)cache).DoMaintenance();
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(3)]
+        public void TryGetWeightCachedEntryReturnsStoredWeight(int assignedWeight)
+        {
+            var calculatedWeight = assignedWeight;
+            var cache = CreateWeighted<int>((k, v) => calculatedWeight);
+            cache.GetOrAdd(1, _ => 42);
+            calculatedWeight = 7;
+
+            cache.Policy.WeightedEviction.Value.TryGetWeight(1, out var weight).Should().BeTrue();
+
+            weight.Should().Be(assignedWeight);
+            cache.Metrics.Value.Hits.Should().Be(0);
+        }
+
+        [Theory]
+        [InlineData(2)]
+        [InlineData("1")]
+        [InlineData(null)]
+        public void TryGetWeightMissingOrIncompatibleKeyReturnsFalseAndZero(object key)
+        {
+            var cache = CreateWeighted();
+            cache.AddOrUpdate(1, 3);
+
+            cache.Policy.WeightedEviction.Value.TryGetWeight(key, out var weight).Should().BeFalse();
+
+            weight.Should().Be(0);
+            cache.Metrics.Value.Misses.Should().Be(0);
+        }
+
+        [Theory]
+        [InlineData(0L, 4)]
+        [InlineData(2L, 2)]
+        [InlineData((long)int.MaxValue + 1, 0)]
+        [InlineData(long.MaxValue, 0)]
+        public void TrimNonNegativeRequestUsesExistingItemCountTrim(long weightToTrim, int remainingCount)
+        {
+            var cache = CreateFullWeightedCache();
+
+            cache.Policy.WeightedEviction.Value.Trim(weightToTrim);
+
+            cache.Count.Should().Be(remainingCount);
+            WeightedConcurrentLfuCoreTests.AssertWeightedState(cache.Core);
+        }
+
+        [Theory]
+        [InlineData(-1L)]
+        [InlineData(long.MinValue)]
+        public void TrimNegativeRequestThrowsArgumentOutOfRange(long weightToTrim)
+        {
+            var cache = CreateWeighted();
+
+            Action trim = () => cache.Policy.WeightedEviction.Value.Trim(weightToTrim);
+
+            trim.Should().Throw<ArgumentOutOfRangeException>().WithParameterName(nameof(weightToTrim));
         }
 
         [Fact]
@@ -906,6 +973,19 @@ namespace BitFaster.Caching.UnitTests.Lfu
         internal override void DoMaintenance<K, V>(ICache<K, V> cache)
         {
             ((WeightedConcurrentLfu<K, V, WeightedTimeOrderNode<K, V>, WeightedExpireAfterPolicy<K, V, EventPolicy<K, V>>>)cache).DoMaintenance();
+        }
+
+        [Fact]
+        public void TryGetWeightPendingReplacementReturnsUpdatedWeight()
+        {
+            var cache = CreateWithExpiry(new TestExpiryCalculator<int, int>((k, v) => Duration.FromMinutes(10)));
+            cache.AddOrUpdate(1, 3);
+            cache.DoMaintenance();
+            cache.TryUpdate(1, 7).Should().BeTrue();
+
+            cache.Policy.WeightedEviction.Value.TryGetWeight(1, out var weight).Should().BeTrue();
+
+            weight.Should().Be(7);
         }
 
         [Fact]
