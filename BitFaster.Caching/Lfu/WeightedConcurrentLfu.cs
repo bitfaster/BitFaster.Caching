@@ -8,10 +8,10 @@ using BitFaster.Caching.Scheduler;
 
 namespace BitFaster.Caching.Lfu
 {
-    internal sealed class WeightedConcurrentLfu<K, V, N, P> : ICacheExt<K, V>, IAsyncCacheExt<K, V>, IBoundedPolicy, ITimePolicy, IDiscreteTimePolicy
+    internal sealed class WeightedConcurrentLfu<K, V, N, P> : ICacheExt<K, V>, IAsyncCacheExt<K, V>, IWeightBoundedPolicy, ITimePolicy, IDiscreteTimePolicy
         where K : notnull
         where N : LfuNode<K, V>
-        where P : struct, INodePolicy<K, V, N, EventPolicy<K, V>>
+        where P : struct, INodePolicy<K, V, N, EventPolicy<K, V>>, INodeWeight<N>
     {
         private ConcurrentLfuCore<K, V, N, P, EventPolicy<K, V>> core;
 
@@ -36,6 +36,7 @@ namespace BitFaster.Caching.Lfu
         public CachePolicy Policy => CreatePolicy();
         public ICollection<K> Keys => core.Keys;
         public int Capacity => core.Capacity;
+        long IWeightBoundedPolicy.Capacity => core.Capacity;
         public IScheduler Scheduler => core.Scheduler;
 
 #if NET9_0_OR_GREATER
@@ -80,9 +81,24 @@ namespace BitFaster.Caching.Lfu
             return core.GetOrAddAsync(key, valueFactory, factoryArgument);
         }
 
-        public void Trim(int itemCount)
+        public void Trim(long weightToTrim)
         {
-            core.Trim(itemCount);
+            if (weightToTrim < 0)
+                Throw.ArgOutOfRange(nameof(weightToTrim));
+
+            core.Trim((int)Math.Min(weightToTrim, int.MaxValue));
+        }
+
+        public bool TryGetWeight<K1>(K1 key, out int weight)
+        {
+            if (key is K actualKey && core.TryGetNode(actualKey, out N? node))
+            {
+                weight = core.policy.GetWeight(node);
+                return true;
+            }
+
+            weight = default;
+            return false;
         }
 
         public bool TryGet(K key, [MaybeNullWhen(false)] out V value)
@@ -160,30 +176,24 @@ namespace BitFaster.Caching.Lfu
 #endif
         private CachePolicy CreatePolicy()
         {
-            var calculator = core.policy.ExpiryCalculator;
-            if (calculator != null)
+            var afterWrite = Optional<ITimePolicy>.None();
+            var afterAccess = Optional<ITimePolicy>.None();
+            var afterCustom = Optional<IDiscreteTimePolicy>.None();
+
+            switch (core.policy.ExpiryCalculator)
             {
-                var afterWrite = Optional<ITimePolicy>.None();
-                var afterAccess = Optional<ITimePolicy>.None();
-                var afterCustom = Optional<IDiscreteTimePolicy>.None();
-
-                switch (calculator)
-                {
-                    case ExpireAfterAccess<K, V>:
-                        afterAccess = new Optional<ITimePolicy>(this);
-                        break;
-                    case ExpireAfterWrite<K, V>:
-                        afterWrite = new Optional<ITimePolicy>(this);
-                        break;
-                    default:
-                        afterCustom = new Optional<IDiscreteTimePolicy>(this);
-                        break;
-                }
-
-                return new CachePolicy(new Optional<IBoundedPolicy>(this), afterWrite, afterAccess, afterCustom);
+                case ExpireAfterAccess<K, V>:
+                    afterAccess = new Optional<ITimePolicy>(this);
+                    break;
+                case ExpireAfterWrite<K, V>:
+                    afterWrite = new Optional<ITimePolicy>(this);
+                    break;
+                case not null:
+                    afterCustom = new Optional<IDiscreteTimePolicy>(this);
+                    break;
             }
 
-            return core.Policy;
+            return new CachePolicy(Optional<IBoundedPolicy>.None(), afterWrite, afterAccess, afterCustom, new Optional<IWeightBoundedPolicy>(this));
         }
 
         TimeSpan ITimePolicy.TimeToLive => core.policy.ExpiryCalculator switch

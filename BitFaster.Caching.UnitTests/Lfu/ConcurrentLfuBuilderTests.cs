@@ -53,6 +53,8 @@ namespace BitFaster.Caching.UnitTests.Lfu
 
             cache.Count.Should().Be(1);
             cache.Events.HasValue.Should().Be(withEvents);
+            cache.Policy.Eviction.HasValue.Should().Be(!withEvents);
+            cache.Policy.WeightBoundedEviction.HasValue.Should().Be(withEvents);
             cache.Policy.ExpireAfterWrite.HasValue.Should().Be(expiryMode == 1);
             cache.Policy.ExpireAfterAccess.HasValue.Should().Be(expiryMode == 2);
             cache.Policy.ExpireAfter.HasValue.Should().Be(expiryMode == 3);
@@ -112,6 +114,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
                 .Build();
 
             lfu.Policy.Eviction.Value.Capacity.Should().Be(3);
+            lfu.Policy.WeightBoundedEviction.HasValue.Should().BeFalse();
         }
 
         [Fact]
@@ -147,6 +150,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
             lfu.Should().BeAssignableTo<ConcurrentLfu<string, int>>();
 
             lfu.Events.HasValue.Should().BeTrue();
+            lfu.Policy.WeightBoundedEviction.HasValue.Should().BeFalse();
         }
 
         [Fact]

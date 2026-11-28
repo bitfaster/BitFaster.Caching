@@ -25,11 +25,25 @@ namespace BitFaster.Caching
         /// <param name="expireAfterAccess">The expire after access policy.</param>
         /// <param name="expireAfter">The expire after policy.</param>
         public CachePolicy(Optional<IBoundedPolicy> eviction, Optional<ITimePolicy> expireAfterWrite, Optional<ITimePolicy> expireAfterAccess, Optional<IDiscreteTimePolicy> expireAfter)
+            : this(eviction, expireAfterWrite, expireAfterAccess, expireAfter, Optional<IWeightBoundedPolicy>.None())
+        {
+        }
+
+        /// <summary>
+        /// Initializes a new instance of the CachePolicy class with the specified policies.
+        /// </summary>
+        /// <param name="eviction">The bounded size eviction policy.</param>
+        /// <param name="expireAfterWrite">The expire after write policy.</param>
+        /// <param name="expireAfterAccess">The expire after access policy.</param>
+        /// <param name="expireAfter">The expire after policy.</param>
+        /// <param name="weightedEviction">The bounded weight eviction policy.</param>
+        public CachePolicy(Optional<IBoundedPolicy> eviction, Optional<ITimePolicy> expireAfterWrite, Optional<ITimePolicy> expireAfterAccess, Optional<IDiscreteTimePolicy> expireAfter, Optional<IWeightBoundedPolicy> weightedEviction)
         {
             this.Eviction = eviction;
             this.ExpireAfterWrite = expireAfterWrite;
             this.ExpireAfterAccess = expireAfterAccess;
             this.ExpireAfter = expireAfter;
+            this.WeightBoundedEviction = weightedEviction;
         }
 
         /// <summary>
@@ -37,6 +51,12 @@ namespace BitFaster.Caching
         /// if it exceeds capacity.
         /// </summary>
         public Optional<IBoundedPolicy> Eviction { get; }
+
+        /// <summary>
+        /// Gets the bounded weight eviction policy, if any. This policy evicts items
+        /// when their total weight exceeds capacity.
+        /// </summary>
+        public Optional<IWeightBoundedPolicy> WeightBoundedEviction { get; }
 
         /// <summary>
         /// Gets the expire after write policy, if any. This policy evicts items after a 
