@@ -169,13 +169,18 @@ namespace BitFaster.Caching.Lfu
             Trim(itemCount, ItemRemovedReason.Trimmed);
         }
 
-        private void Trim(int itemCount, ItemRemovedReason reason)
+        internal void TrimWeight(long weightToTrim)
+        {
+            Trim(weightToTrim, ItemRemovedReason.Trimmed, byWeight: true);
+        }
+
+        private void Trim(long amount, ItemRemovedReason reason, bool byWeight = false)
         {
             lock (maintenanceLock)
             {
                 Maintenance(reason: reason);
 
-                var candidates = this.policy.Eviction.GetTrimCandidates(itemCount);
+                var candidates = this.policy.Eviction.GetTrimCandidates(amount, byWeight);
 
 #if NET6_0_OR_GREATER
             foreach (var candidate in CollectionsMarshal.AsSpan(candidates))

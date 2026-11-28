@@ -1,5 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 
 #if DEBUG
 using System.Linq;
@@ -27,33 +26,11 @@ namespace BitFaster.Caching.Lfu
         internal LfuNodeList<K, V> Probation => this.probationLru;
         internal LfuNodeList<K, V> Protected => this.protectedLru;
 
-        protected int Count => this.windowLru.Count + this.probationLru.Count + this.protectedLru.Count;
+        internal int Count => this.windowLru.Count + this.probationLru.Count + this.protectedLru.Count;
 
-        internal List<LfuNode<K, V>> GetTrimCandidates(int itemCount)
+        internal virtual List<LfuNode<K, V>> GetTrimCandidates(long amount, bool byWeight)
         {
-            itemCount = Math.Min(itemCount, this.Count);
-            var candidates = new List<LfuNode<K, V>>(itemCount);
-
-            TakeCandidatesInLruOrder(this.probationLru, candidates, itemCount);
-            TakeCandidatesInLruOrder(this.protectedLru, candidates, itemCount);
-            TakeCandidatesInLruOrder(this.windowLru, candidates, itemCount);
-
-            return candidates;
-        }
-
-        private static void TakeCandidatesInLruOrder(LfuNodeList<K, V> lru, List<LfuNode<K, V>> candidates, int itemCount)
-        {
-            var current = lru.First;
-
-            while (candidates.Count < itemCount && current != null)
-            {
-                if (!current.WasRemoved)
-                {
-                    candidates.Add(current);
-                }
-
-                current = current.Next;
-            }
+            return UnweightedEvictionPolicy<K, V>.GetTrimCandidates(this, amount);
         }
 
 #if DEBUG
