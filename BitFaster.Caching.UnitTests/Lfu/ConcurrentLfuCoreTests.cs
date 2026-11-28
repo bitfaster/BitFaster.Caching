@@ -29,13 +29,6 @@ namespace BitFaster.Caching.UnitTests.Lfu
         }
 
         [Fact]
-        public void EvictionPolicyCapacityReturnsCapacity()
-        {
-            var policy = lfu.Policy;
-            (policy.WeightedEviction.Value?.Capacity ?? policy.Eviction.Value.Capacity).Should().Be(capacity);
-        }
-
-        [Fact]
         public void WhenKeyIsRequestedItIsCreatedAndCached()
         {
             var result1 = lfu.GetOrAdd(1, valueFactory.Create);
@@ -210,6 +203,14 @@ namespace BitFaster.Caching.UnitTests.Lfu
             var tlfu = cache as ConcurrentTLfu<K, V>;
             tlfu?.DoMaintenance();
         }
+
+        [Fact]
+        public void EvictionPolicyCapacityReturnsCapacity()
+        {
+            var cache = Create<int, int>();
+
+            cache.Policy.Eviction.Value.Capacity.Should().Be(capacity);
+        }
     }
 
     public class WeightedConcurrentLfuWrapperTests : ConcurrentLfuCoreTests
@@ -227,6 +228,14 @@ namespace BitFaster.Caching.UnitTests.Lfu
         internal override void DoMaintenance<K, V>(ICache<K, V> cache)
         {
             ((WeightedConcurrentLfu<K, V, WeightedAccessOrderNode<K, V>, WeightedAccessOrderPolicy<K, V, EventPolicy<K, V>>>)cache).DoMaintenance();
+        }
+
+        [Fact]
+        public void WeightedEvictionPolicyCapacityReturnsCapacity()
+        {
+            var cache = Create<int, int>();
+
+            cache.Policy.WeightedEviction.Value.Capacity.Should().Be(capacity);
         }
 
         [Theory]
@@ -973,6 +982,14 @@ namespace BitFaster.Caching.UnitTests.Lfu
         internal override void DoMaintenance<K, V>(ICache<K, V> cache)
         {
             ((WeightedConcurrentLfu<K, V, WeightedTimeOrderNode<K, V>, WeightedExpireAfterPolicy<K, V, EventPolicy<K, V>>>)cache).DoMaintenance();
+        }
+
+        [Fact]
+        public void WeightedEvictionPolicyCapacityReturnsCapacity()
+        {
+            var cache = Create<int, int>();
+
+            cache.Policy.WeightedEviction.Value.Capacity.Should().Be(capacity);
         }
 
         [Fact]
