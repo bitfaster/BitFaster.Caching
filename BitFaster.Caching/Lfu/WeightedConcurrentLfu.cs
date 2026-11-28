@@ -8,7 +8,7 @@ using BitFaster.Caching.Scheduler;
 
 namespace BitFaster.Caching.Lfu
 {
-    internal sealed class WeightedConcurrentLfu<K, V, N, P> : ICacheExt<K, V>, IAsyncCacheExt<K, V>, IWeightedBoundedPolicy, ITimePolicy, IDiscreteTimePolicy
+    internal sealed class WeightedConcurrentLfu<K, V, N, P> : ICacheExt<K, V>, IAsyncCacheExt<K, V>, IWeightBoundedPolicy, ITimePolicy, IDiscreteTimePolicy
         where K : notnull
         where N : LfuNode<K, V>
         where P : struct, INodePolicy<K, V, N, EventPolicy<K, V>>, INodeWeight<N>
@@ -36,7 +36,7 @@ namespace BitFaster.Caching.Lfu
         public CachePolicy Policy => CreatePolicy();
         public ICollection<K> Keys => core.Keys;
         public int Capacity => core.Capacity;
-        long IWeightedBoundedPolicy.Capacity => core.Capacity;
+        long IWeightBoundedPolicy.Capacity => core.Capacity;
         public IScheduler Scheduler => core.Scheduler;
 
 #if NET9_0_OR_GREATER
@@ -193,7 +193,7 @@ namespace BitFaster.Caching.Lfu
                     break;
             }
 
-            return new CachePolicy(Optional<IBoundedPolicy>.None(), afterWrite, afterAccess, afterCustom, new Optional<IWeightedBoundedPolicy>(this));
+            return new CachePolicy(Optional<IBoundedPolicy>.None(), afterWrite, afterAccess, afterCustom, new Optional<IWeightBoundedPolicy>(this));
         }
 
         TimeSpan ITimePolicy.TimeToLive => core.policy.ExpiryCalculator switch

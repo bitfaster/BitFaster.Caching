@@ -3,7 +3,7 @@
     /// <summary>
     /// Represents a cache policy bounded by total entry weight.
     /// </summary>
-    public interface IWeightedBoundedPolicy
+    public interface IWeightBoundedPolicy
     {
         /// <summary>
         /// Gets the maximum total weight that can be stored in the cache.
