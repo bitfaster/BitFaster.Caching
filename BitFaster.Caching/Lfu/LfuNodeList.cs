@@ -43,6 +43,12 @@ namespace BitFaster.Caching.Lfu
             this.AddFirst(node);
         }
 
+        public void AddFirst(LfuNode<K, V> node)
+        {
+            this.AddLast(node);
+            this.head = node;
+        }
+
         public void AddLast(LfuNode<K, V> node)
         {
 #if DEBUG
@@ -56,25 +62,6 @@ namespace BitFaster.Caching.Lfu
             else
             {
                 InternalInsertNodeBefore(head, node);
-            }
-
-            node.list = this;
-        }
-
-        public void AddFirst(LfuNode<K, V> node)
-        {
-#if DEBUG
-            ValidateNewNode(node);
-#endif
-
-            if (head == null)
-            {
-                InternalInsertNodeToEmptyList(node);
-            }
-            else
-            {
-                InternalInsertNodeBefore(head, node);
-                head = node;
             }
 
             node.list = this;

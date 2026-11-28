@@ -1,33 +1,47 @@
-﻿using System.Runtime.CompilerServices;
+﻿using System;
+using System.Runtime.CompilerServices;
 
 namespace BitFaster.Caching.Lfu
 {
-    /// <summary>
-    /// A weighted node policy for caches without expiry. Each entry is weighed using the supplied
-    /// <see cref="IWeightCalculator{K, V}"/>, and the cache is bounded by total weight.
-    /// </summary>
-    internal struct WeightedAccessOrderPolicy<K, V, E> : INodePolicy<K, V, WeightedAccessOrderNode<K, V>, E>
+    internal struct WeightedAccessOrderPolicy<K, V, E> : INodePolicy<K, V, WeightedAccessOrderNode<K, V>, E>, INodeWeight<WeightedAccessOrderNode<K, V>>
         where K : notnull
         where E : struct, IEventPolicy<K, V>
     {
         private readonly IWeightCalculator<K, V> weigher;
+        internal WeightedEvictionPolicy<K, V, WeightedAccessOrderNode<K, V>, WeightedAccessOrderPolicy<K, V, E>> eviction;
 
-        public WeightedAccessOrderPolicy(IWeightCalculator<K, V> weigher)
+        internal WeightedAccessOrderPolicy(IWeightCalculator<K, V> weigher)
         {
             this.weigher = weigher;
+            this.eviction = null!;
+        }
+
+        public LfuEvictionPolicy<K, V> Eviction => this.eviction;
+        public IExpiryCalculator<K, V>? ExpiryCalculator => null;
+
+        public void Initialize(int capacity)
+        {
+            this.eviction = new WeightedEvictionPolicy<K, V, WeightedAccessOrderNode<K, V>, WeightedAccessOrderPolicy<K, V, E>>(capacity);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public WeightedAccessOrderNode<K, V> Create(K key, V value)
         {
-            return new WeightedAccessOrderNode<K, V>(key, value) { Weight = Weigh(key, value) };
+            return new WeightedAccessOrderNode<K, V>(key, value, WeightCalculator.GetWeight(this.weigher, key, value));
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public bool IsExpired(WeightedAccessOrderNode<K, V> node)
+        public bool UpdateValue(WeightedAccessOrderNode<K, V> node, V value)
         {
-            return false;
+            int weight = WeightCalculator.GetWeight(this.weigher, node.Key, value);
+            bool changed = weight != node.Weight;
+            node.Value = value;
+            node.Weight = weight;
+            return changed;
         }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public bool IsExpired(WeightedAccessOrderNode<K, V> node) => false;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void OnRead(WeightedAccessOrderNode<K, V> node)
@@ -37,158 +51,170 @@ namespace BitFaster.Caching.Lfu
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void OnWrite(WeightedAccessOrderNode<K, V> node)
         {
-            // the value may have changed, recompute the weight synchronously while the node is locked
-            node.Weight = Weigh(node.Key, node.Value);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void AfterRead(WeightedAccessOrderNode<K, V> node)
         {
+            this.eviction.OnAccess(node);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public void AfterWrite(WeightedAccessOrderNode<K, V> node)
+        public bool AfterWrite<P>(ref ConcurrentLfuCore<K, V, WeightedAccessOrderNode<K, V>, P, E> cache, WeightedAccessOrderNode<K, V> node)
+            where P : struct, INodePolicy<K, V, WeightedAccessOrderNode<K, V>, E>
         {
+            return this.eviction.OnWrite(ref cache, node);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void OnEvict(WeightedAccessOrderNode<K, V> node)
         {
+            this.eviction.Remove(node);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public void ExpireEntries<P>(ref ConcurrentLfuCore<K, V, WeightedAccessOrderNode<K, V>, P, E> cache) where P : struct, INodePolicy<K, V, WeightedAccessOrderNode<K, V>, E>
+        public void ExpireEntries<P>(ref ConcurrentLfuCore<K, V, WeightedAccessOrderNode<K, V>, P, E> cache)
+            where P : struct, INodePolicy<K, V, WeightedAccessOrderNode<K, V>, E>
         {
         }
 
-        public bool IsWeighted => true;
-
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public int GetWeight(LfuNode<K, V> node) => ((WeightedAccessOrderNode<K, V>)node).Weight;
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public int GetPolicyWeight(LfuNode<K, V> node) => ((WeightedAccessOrderNode<K, V>)node).PolicyWeight;
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public void SetPolicyWeight(LfuNode<K, V> node, int weight) => ((WeightedAccessOrderNode<K, V>)node).PolicyWeight = weight;
-
-        public IExpiryCalculator<K, V>? ExpiryCalculator => null;
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private int Weigh(K key, V value)
+        public void EvictEntries<P>(ref ConcurrentLfuCore<K, V, WeightedAccessOrderNode<K, V>, P, E> cache, CmSketch<K> sketch, ItemRemovedReason reason)
+            where P : struct, INodePolicy<K, V, WeightedAccessOrderNode<K, V>, E>
         {
-            int weight = weigher.GetWeight(key, value);
-
-            if (weight < 0)
-                Throw.ArgOutOfRange(nameof(weight), "Weigher must return a non-negative weight.");
-
-            return weight;
+            this.eviction.EvictEntries(ref cache, sketch, reason);
         }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public void OptimizePartitioning(ICacheMetrics metrics, int sampleThreshold)
+        {
+            this.eviction.OptimizePartitioning(metrics, sampleThreshold);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public int GetWeight(WeightedAccessOrderNode<K, V> node) => node.Weight;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public int GetPolicyWeight(WeightedAccessOrderNode<K, V> node) => node.PolicyWeight;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public void SetPolicyWeight(WeightedAccessOrderNode<K, V> node, int weight) => node.PolicyWeight = weight;
     }
 
-    /// <summary>
-    /// A weighted node policy for caches with expiry. Each entry is weighed using the supplied
-    /// <see cref="IWeightCalculator{K, V}"/> and expires using the supplied <see cref="IExpiryCalculator{K, V}"/>.
-    /// </summary>
-    internal struct WeightedExpireAfterPolicy<K, V, E> : INodePolicy<K, V, WeightedTimeOrderNode<K, V>, E>
+    internal struct WeightedExpireAfterPolicy<K, V, E> : INodePolicy<K, V, WeightedTimeOrderNode<K, V>, E>, INodeWeight<WeightedTimeOrderNode<K, V>>
         where K : notnull
         where E : struct, IEventPolicy<K, V>
     {
         private readonly IWeightCalculator<K, V> weigher;
-        private readonly IExpiryCalculator<K, V> expiryCalculator;
-        private readonly TimerWheel<K, V> wheel;
-        private Duration current;
+        private ExpiryPolicy<K, V> expiry;
+        internal WeightedEvictionPolicy<K, V, WeightedTimeOrderNode<K, V>, WeightedExpireAfterPolicy<K, V, E>> eviction;
 
-        public WeightedExpireAfterPolicy(IWeightCalculator<K, V> weigher, IExpiryCalculator<K, V> expiryCalculator)
+        internal WeightedExpireAfterPolicy(IWeightCalculator<K, V> weigher, IExpiryCalculator<K, V> expiryCalculator)
         {
-            this.wheel = new TimerWheel<K, V>();
             this.weigher = weigher;
-            this.expiryCalculator = expiryCalculator;
-            this.current = Duration.SinceEpoch();
-            this.wheel.time = current.raw;
+            this.expiry = new ExpiryPolicy<K, V>(expiryCalculator);
+            this.eviction = null!;
         }
 
-        public IExpiryCalculator<K, V> ExpiryCalculator => expiryCalculator;
+        public LfuEvictionPolicy<K, V> Eviction => this.eviction;
+        public IExpiryCalculator<K, V> ExpiryCalculator => this.expiry.Calculator;
+
+        public void Initialize(int capacity)
+        {
+            this.eviction = new WeightedEvictionPolicy<K, V, WeightedTimeOrderNode<K, V>, WeightedExpireAfterPolicy<K, V, E>>(capacity);
+        }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public WeightedTimeOrderNode<K, V> Create(K key, V value)
         {
-            var expiry = expiryCalculator.GetExpireAfterCreate(key, value);
-            return new WeightedTimeOrderNode<K, V>(key, value) { TimeToExpire = Duration.SinceEpoch() + expiry, Weight = Weigh(key, value) };
+            int weight = WeightCalculator.GetWeight(this.weigher, key, value);
+            return new WeightedTimeOrderNode<K, V>(key, value, weight) { TimeToExpire = this.expiry.GetExpireAfterCreate(key, value) };
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public bool IsExpired(WeightedTimeOrderNode<K, V> node)
+        public bool UpdateValue(WeightedTimeOrderNode<K, V> node, V value)
         {
-            current = Duration.SinceEpoch();
-            return node.TimeToExpire < current;
+            int weight = WeightCalculator.GetWeight(this.weigher, node.Key, value);
+            bool changed = weight != node.Weight;
+            node.Value = value;
+            node.Weight = weight;
+            return changed;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public void OnRead(WeightedTimeOrderNode<K, V> node)
-        {
-            node.TimeToExpire = current + expiryCalculator.GetExpireAfterRead(node.Key, node.Value, node.TimeToExpire - current);
-        }
+        public bool IsExpired(WeightedTimeOrderNode<K, V> node) => this.expiry.IsExpired(node);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public void OnWrite(WeightedTimeOrderNode<K, V> node)
-        {
-            var c = Duration.SinceEpoch();
-            node.TimeToExpire = c + expiryCalculator.GetExpireAfterUpdate(node.Key, node.Value, node.TimeToExpire - c);
-            node.Weight = Weigh(node.Key, node.Value);
-        }
+        public void OnRead(WeightedTimeOrderNode<K, V> node) => this.expiry.OnRead(node);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public void OnWrite(WeightedTimeOrderNode<K, V> node) => this.expiry.OnWrite(node);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void AfterRead(WeightedTimeOrderNode<K, V> node)
         {
-            wheel.Reschedule(node);
+            this.eviction.OnAccess(node);
+            this.expiry.AfterRead(node);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public void AfterWrite(WeightedTimeOrderNode<K, V> node)
+        public bool AfterWrite<P>(ref ConcurrentLfuCore<K, V, WeightedTimeOrderNode<K, V>, P, E> cache, WeightedTimeOrderNode<K, V> node)
+            where P : struct, INodePolicy<K, V, WeightedTimeOrderNode<K, V>, E>
         {
-            // if the node is not yet scheduled, it is being created
-            // the time is set on create in case it is read before the buffer is processed
-            if (node.GetNextInTimeOrder() == null)
+            bool updated = this.eviction.OnWrite(ref cache, node);
+            if (!node.WasRemoved)
             {
-                wheel.Schedule(node);
+                this.expiry.AfterWrite(node);
             }
-            else
-            {
-                wheel.Reschedule(node);
-            }
+
+            return updated;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void OnEvict(WeightedTimeOrderNode<K, V> node)
         {
+            this.eviction.Remove(node);
             TimerWheel<K, V>.Deschedule(node);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public void ExpireEntries<P>(ref ConcurrentLfuCore<K, V, WeightedTimeOrderNode<K, V>, P, E> cache) where P : struct, INodePolicy<K, V, WeightedTimeOrderNode<K, V>, E>
+        public void ExpireEntries<P>(ref ConcurrentLfuCore<K, V, WeightedTimeOrderNode<K, V>, P, E> cache)
+            where P : struct, INodePolicy<K, V, WeightedTimeOrderNode<K, V>, E>
         {
-            wheel.Advance<WeightedTimeOrderNode<K, V>, P, WeightedTimeOrderNode<K, V>, E>(ref cache, Duration.SinceEpoch());
+            this.expiry.ExpireEntries(ref cache);
         }
 
-        public bool IsWeighted => true;
-
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public int GetWeight(LfuNode<K, V> node) => ((WeightedTimeOrderNode<K, V>)node).Weight;
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public int GetPolicyWeight(LfuNode<K, V> node) => ((WeightedTimeOrderNode<K, V>)node).PolicyWeight;
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public void SetPolicyWeight(LfuNode<K, V> node, int weight) => ((WeightedTimeOrderNode<K, V>)node).PolicyWeight = weight;
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private int Weigh(K key, V value)
+        public void EvictEntries<P>(ref ConcurrentLfuCore<K, V, WeightedTimeOrderNode<K, V>, P, E> cache, CmSketch<K> sketch, ItemRemovedReason reason)
+            where P : struct, INodePolicy<K, V, WeightedTimeOrderNode<K, V>, E>
         {
-            int weight = weigher.GetWeight(key, value);
+            this.eviction.EvictEntries(ref cache, sketch, reason);
+        }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public void OptimizePartitioning(ICacheMetrics metrics, int sampleThreshold)
+        {
+            this.eviction.OptimizePartitioning(metrics, sampleThreshold);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public int GetWeight(WeightedTimeOrderNode<K, V> node) => node.Weight;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public int GetPolicyWeight(WeightedTimeOrderNode<K, V> node) => node.PolicyWeight;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public void SetPolicyWeight(WeightedTimeOrderNode<K, V> node, int weight) => node.PolicyWeight = weight;
+    }
+
+    internal static class WeightCalculator
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static int GetWeight<K, V>(IWeightCalculator<K, V> calculator, K key, V value)
+        {
+            int weight = calculator.GetWeight(key, value);
             if (weight < 0)
-                Throw.ArgOutOfRange(nameof(weight), "Weigher must return a non-negative weight.");
+                Throw.ArgOutOfRange(nameof(weight), "Weight calculator must return a non-negative weight.");
 
             return weight;
         }

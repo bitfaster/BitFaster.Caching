@@ -47,13 +47,16 @@ namespace BitFaster.Caching.Lfu
         }
 
         /// <summary>
-        /// Evict using a weighted size, where the weight of each item is calculated using the specified
-        /// IWeightCalculator. The cache is bounded by the total weight of all items, and the capacity is interpreted
-        /// as the maximum total weight.
+        /// Bound the cache by total weight instead of item count. Weights are calculated on creation
+        /// and replacement, and must be non-negative. Zero-weight entries do not consume capacity.
         /// </summary>
-        /// <param name="weigher">The weigher that determines the weight of each item.</param>
-        /// <returns>A ConcurrentLfuBuilder</returns>
-        public ConcurrentLfuBuilder<K, V> WithWeigher(IWeightCalculator<K, V> weigher)
+        /// <param name="weigher">The thread-safe calculator that determines each entry's weight.</param>
+        /// <returns>A ConcurrentLfuBuilder.</returns>
+        /// <remarks>
+        /// With this option, WithCapacity specifies the maximum total weight. Entries heavier than
+        /// the capacity are not retained. Scoped and atomic value wrappers are not supported.
+        /// </remarks>
+        public ConcurrentLfuBuilder<K, V> WithWeightedEntries(IWeightCalculator<K, V> weigher)
         {
             this.info.SetWeigher(weigher);
             return this;
@@ -83,10 +86,9 @@ namespace BitFaster.Caching.Lfu
                 Throw.InvalidOp("Specifying both ExpireAfterAccess and ExpireAfter is not supported.");
 
             var weigher = info.GetWeigher<V>();
-
             if (weigher != null)
             {
-                return CreateWeighted<K, V>(info, weigher, expiry);
+                return CreateWeighted(info, weigher, expiry);
             }
 
             return (info.TimeToExpireAfterWrite.HasValue, info.TimeToExpireAfterAccess.HasValue, expiry != null, info.WithEvents) switch
@@ -119,19 +121,12 @@ namespace BitFaster.Caching.Lfu
 
             return (calculator != null, info.WithEvents) switch
             {
-                // weighted, no expiry, no events
                 (false, false) => new FastConcurrentLfu<K, V, WeightedAccessOrderNode<K, V>, WeightedAccessOrderPolicy<K, V, NoEventPolicy<K, V>>>(
                     info.ConcurrencyLevel, info.Capacity, info.Scheduler, info.KeyComparer, new WeightedAccessOrderPolicy<K, V, NoEventPolicy<K, V>>(weigher)),
-
-                // weighted, time expiry, no events
                 (true, false) => new FastConcurrentLfu<K, V, WeightedTimeOrderNode<K, V>, WeightedExpireAfterPolicy<K, V, NoEventPolicy<K, V>>>(
                     info.ConcurrencyLevel, info.Capacity, info.Scheduler, info.KeyComparer, new WeightedExpireAfterPolicy<K, V, NoEventPolicy<K, V>>(weigher, calculator!)),
-
-                // weighted, no expiry, with events
                 (false, true) => new WeightedConcurrentLfu<K, V, WeightedAccessOrderNode<K, V>, WeightedAccessOrderPolicy<K, V, EventPolicy<K, V>>>(
                     info.ConcurrencyLevel, info.Capacity, info.Scheduler, info.KeyComparer, new WeightedAccessOrderPolicy<K, V, EventPolicy<K, V>>(weigher)),
-
-                // weighted, time expiry, with events
                 (true, true) => new WeightedConcurrentLfu<K, V, WeightedTimeOrderNode<K, V>, WeightedExpireAfterPolicy<K, V, EventPolicy<K, V>>>(
                     info.ConcurrencyLevel, info.Capacity, info.Scheduler, info.KeyComparer, new WeightedExpireAfterPolicy<K, V, EventPolicy<K, V>>(weigher, calculator!)),
             };

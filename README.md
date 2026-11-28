@@ -50,20 +50,25 @@ var lfu = new ConcurrentLfu<string, SomeItem>(capacity);
 var value = lfu.GetOrAdd("key", (key) => new SomeItem(key));
 ```
 
-### Weighted eviction
+### Weight-based eviction
 
-By default each entry counts as 1 towards the capacity. To bound the cache by a custom weight instead (for example total memory), configure a weigher using the builder. The capacity is then interpreted as the maximum total weight, and entries are evicted to keep the total weight within bounds. Weigher results must be non-negative; an entry with weight `0` does not count towards the bound, so `Count` may exceed `Capacity` when light entries are present.
+Use `WithWeigher` to bound the cache by total weight instead of item count:
 
 ```csharp
-var lfu = new ConcurrentLfuBuilder<string, byte[]>()
-    .WithCapacity(1_000_000) // maximum total weight
-    .WithWeigher(new ByteArrayWeigher())
+using BitFaster.Caching;
+using BitFaster.Caching.Lfu;
+
+var cache = new ConcurrentLfuBuilder<string, byte[]>()
+    .WithCapacity(1_000_000)
+    .WithWeigher(new ByteArrayWeightCalculator())
     .Build();
 
-class ByteArrayWeigher : IWeightCalculator<string, byte[]>
+sealed class ByteArrayWeightCalculator : IWeightCalculator<string, byte[]>
 {
     public int GetWeight(string key, byte[] value) => value.Length;
 }
 ```
 
-`WithWeigher` composes with `WithExpireAfterWrite`/`WithExpireAfterAccess`/`WithExpireAfter` and `WithEvents`.
+The calculator must be thread-safe and return non-negative weights. Weights are calculated on creation and replacement, not when a value is mutated in place. Entries heavier than the budget are not retained. Zero-weight entries are exempt from capacity eviction, so `Count` can exceed `Capacity`. As with count-based eviction, the budget is enforced asynchronously.
+
+`WithWeigher` composes with `WithEvents`, `WithExpireAfterWrite`, `WithExpireAfterAccess`, and `WithExpireAfter`. Scoped and atomic value wrappers are not supported.
