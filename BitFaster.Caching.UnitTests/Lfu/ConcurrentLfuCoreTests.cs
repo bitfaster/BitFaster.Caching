@@ -143,31 +143,6 @@ namespace BitFaster.Caching.UnitTests.Lfu
         }
 
         [Fact]
-        public void TrimRemovesNItems()
-        {
-            for (int i = 0; i < 25; i++)
-            {
-                lfu.GetOrAdd(i, k => k);
-            }
-            DoMaintenance<int, int>(lfu);
-
-            lfu.Count.Should().Be(20);
-
-            var policy = lfu.Policy;
-            if (policy.WeightedEviction.HasValue)
-            {
-                policy.WeightedEviction.Value.Trim(5);
-            }
-            else
-            {
-                policy.Eviction.Value.Trim(5);
-            }
-            DoMaintenance<int, int>(lfu);
-
-            lfu.Count.Should().Be(15);
-        }
-
-        [Fact]
         public void WhenItemsAddedGenericEnumerateContainsKvps()
         {
             lfu.GetOrAdd(1, k => k);
@@ -211,6 +186,24 @@ namespace BitFaster.Caching.UnitTests.Lfu
 
             cache.Policy.Eviction.Value.Capacity.Should().Be(capacity);
         }
+
+        [Fact]
+        public void TrimRemovesNItems()
+        {
+            var cache = Create<int, int>();
+            for (int i = 0; i < 25; i++)
+            {
+                cache.GetOrAdd(i, k => k);
+            }
+            DoMaintenance(cache);
+
+            cache.Count.Should().Be(20);
+
+            cache.Policy.Eviction.Value.Trim(5);
+            DoMaintenance(cache);
+
+            cache.Count.Should().Be(15);
+        }
     }
 
     public class WeightedConcurrentLfuWrapperTests : ConcurrentLfuCoreTests
@@ -236,6 +229,24 @@ namespace BitFaster.Caching.UnitTests.Lfu
             var cache = Create<int, int>();
 
             cache.Policy.WeightedEviction.Value.Capacity.Should().Be(capacity);
+        }
+
+        [Fact]
+        public void WeightedEvictionPolicyTrimRemovesNItems()
+        {
+            var cache = Create<int, int>();
+            for (int i = 0; i < 25; i++)
+            {
+                cache.GetOrAdd(i, k => k);
+            }
+            DoMaintenance(cache);
+
+            cache.Count.Should().Be(20);
+
+            cache.Policy.WeightedEviction.Value.Trim(5);
+            DoMaintenance(cache);
+
+            cache.Count.Should().Be(15);
         }
 
         [Theory]
@@ -990,6 +1001,24 @@ namespace BitFaster.Caching.UnitTests.Lfu
             var cache = Create<int, int>();
 
             cache.Policy.WeightedEviction.Value.Capacity.Should().Be(capacity);
+        }
+
+        [Fact]
+        public void WeightedEvictionPolicyTrimRemovesNItems()
+        {
+            var cache = Create<int, int>();
+            for (int i = 0; i < 25; i++)
+            {
+                cache.GetOrAdd(i, k => k);
+            }
+            DoMaintenance(cache);
+
+            cache.Count.Should().Be(20);
+
+            cache.Policy.WeightedEviction.Value.Trim(5);
+            DoMaintenance(cache);
+
+            cache.Count.Should().Be(15);
         }
 
         [Fact]
