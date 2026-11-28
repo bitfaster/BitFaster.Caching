@@ -1055,6 +1055,24 @@ namespace BitFaster.Caching.UnitTests.Lfu
         }
 
         [Fact]
+        public void ClearWithZeroWeightEntriesRemovesAllEntriesAndUnlinksExpiry()
+        {
+            var cache = CreateWithExpiry(new TestExpiryCalculator<int, int>((k, v) => Duration.FromMinutes(10)));
+            cache.AddOrUpdate(1, 10);
+            cache.AddOrUpdate(2, 0);
+            cache.DoMaintenance();
+            cache.Core.TryGetNode(1, out var weightedNode);
+            cache.Core.TryGetNode(2, out var zeroWeightNode);
+
+            cache.Clear();
+
+            cache.Should().BeEmpty();
+            weightedNode.GetNextInTimeOrder().Should().BeNull();
+            zeroWeightNode.GetNextInTimeOrder().Should().BeNull();
+            WeightedConcurrentLfuCoreTests.AssertWeightedState(cache.Core);
+        }
+
+        [Fact]
         public void TryGetWeightPendingReplacementReturnsUpdatedWeight()
         {
             var cache = CreateWithExpiry(new TestExpiryCalculator<int, int>((k, v) => Duration.FromMinutes(10)));
@@ -1391,7 +1409,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
         }
 
         [Fact]
-        public void TrimThroughBoxedPolicySharesAccountingWithOriginalCore()
+        public void TrimThroughBoxedWeightedPolicyRemovesWeightFromOriginalCore()
         {
             var core = CreateWeighted();
             for (int key = 0; key < 5; key++)
@@ -1402,9 +1420,21 @@ namespace BitFaster.Caching.UnitTests.Lfu
 
             core.Policy.Eviction.Value.Trim(2);
 
-            core.Count.Should().Be(3);
-            core.policy.eviction.WeightedSize.Should().Be(30);
+            core.Count.Should().Be(4);
+            core.policy.eviction.WeightedSize.Should().Be(40);
             AssertWeightedState(core);
+        }
+
+        [Theory]
+        [InlineData(-1)]
+        [InlineData(int.MinValue)]
+        public void TrimNegativeWeightThroughBoxedPolicyThrowsArgumentOutOfRange(int weightToTrim)
+        {
+            var core = CreateWeighted();
+
+            Action trim = () => core.Policy.Eviction.Value.Trim(weightToTrim);
+
+            trim.Should().Throw<ArgumentOutOfRangeException>();
         }
 
         [Fact]

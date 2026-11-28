@@ -154,33 +154,36 @@ namespace BitFaster.Caching.Lfu
 
         public void Clear()
         {
-            Trim(int.MaxValue, ItemRemovedReason.Cleared);
-
             lock (maintenanceLock)
             {
+                Maintenance(reason: ItemRemovedReason.Cleared);
+
+                foreach (var node in this.dictionary.Values)
+                {
+                    Evict(node, ItemRemovedReason.Cleared);
+                }
+
                 this.readBuffer.Clear();
                 this.writeBuffer.Clear();
                 this.cmSketch.Clear();
             }
         }
 
-        public void Trim(int itemCount)
+        void IBoundedPolicy.Trim(int itemCount)
         {
-            Trim(itemCount, ItemRemovedReason.Trimmed);
+            Trim(itemCount);
         }
 
-        internal void TrimWeight(long weightToTrim)
+        public void Trim(long amount)
         {
-            Trim(weightToTrim, ItemRemovedReason.Trimmed, byWeight: true);
-        }
+            if (amount < 0)
+                Throw.ArgOutOfRange(nameof(amount));
 
-        private void Trim(long amount, ItemRemovedReason reason, bool byWeight = false)
-        {
             lock (maintenanceLock)
             {
-                Maintenance(reason: reason);
+                Maintenance(reason: ItemRemovedReason.Trimmed);
 
-                var candidates = this.policy.Eviction.GetTrimCandidates(amount, byWeight);
+                var candidates = this.policy.Eviction.GetTrimCandidates(amount);
 
 #if NET6_0_OR_GREATER
             foreach (var candidate in CollectionsMarshal.AsSpan(candidates))
@@ -188,7 +191,7 @@ namespace BitFaster.Caching.Lfu
                 foreach (var candidate in candidates)
 #endif
                 {
-                    Evict(candidate, reason);
+                    Evict(candidate, ItemRemovedReason.Trimmed);
                 }
             }
         }

@@ -30,14 +30,8 @@ namespace BitFaster.Caching.Lfu
         internal long WindowWeightedSize => this.windowWeightedSize;
         internal long ProtectedWeightedSize => this.protectedWeightedSize;
 
-        internal override List<LfuNode<K, V>> GetTrimCandidates(long amount, bool byWeight)
+        internal override List<LfuNode<K, V>> GetTrimCandidates(long amount)
         {
-            if (!byWeight)
-            {
-                // Count-based APIs and Clear must still remove zero-weight entries.
-                return base.GetTrimCandidates(amount, byWeight);
-            }
-
             var candidates = new List<LfuNode<K, V>>();
             long remainingWeight = amount;
 

@@ -13,14 +13,14 @@ namespace BitFaster.Caching.Lfu
         {
         }
 
-        internal static List<LfuNode<K, V>> GetTrimCandidates(LfuEvictionPolicy<K, V> eviction, long itemCount)
+        internal override List<LfuNode<K, V>> GetTrimCandidates(long amount)
         {
-            int count = (int)Math.Min(itemCount, eviction.Count);
+            int count = (int)Math.Min(amount, this.Count);
             var candidates = new List<LfuNode<K, V>>(count);
 
-            TakeCandidatesInLruOrder(eviction.Probation, candidates, count);
-            TakeCandidatesInLruOrder(eviction.Protected, candidates, count);
-            TakeCandidatesInLruOrder(eviction.Window, candidates, count);
+            TakeCandidatesInLruOrder(this.probationLru, candidates, count);
+            TakeCandidatesInLruOrder(this.protectedLru, candidates, count);
+            TakeCandidatesInLruOrder(this.windowLru, candidates, count);
 
             return candidates;
         }

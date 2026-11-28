@@ -26,12 +26,9 @@ namespace BitFaster.Caching.Lfu
         internal LfuNodeList<K, V> Probation => this.probationLru;
         internal LfuNodeList<K, V> Protected => this.protectedLru;
 
-        internal int Count => this.windowLru.Count + this.probationLru.Count + this.protectedLru.Count;
+        protected int Count => this.windowLru.Count + this.probationLru.Count + this.protectedLru.Count;
 
-        internal virtual List<LfuNode<K, V>> GetTrimCandidates(long amount, bool byWeight)
-        {
-            return UnweightedEvictionPolicy<K, V>.GetTrimCandidates(this, amount);
-        }
+        internal abstract List<LfuNode<K, V>> GetTrimCandidates(long amount);
 
 #if DEBUG
         internal string FormatLfuString()
