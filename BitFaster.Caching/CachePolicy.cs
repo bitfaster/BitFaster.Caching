@@ -43,7 +43,7 @@ namespace BitFaster.Caching
             this.ExpireAfterWrite = expireAfterWrite;
             this.ExpireAfterAccess = expireAfterAccess;
             this.ExpireAfter = expireAfter;
-            this.WeightedEviction = weightedEviction;
+            this.WeightBoundedEviction = weightedEviction;
         }
 
         /// <summary>
@@ -56,7 +56,7 @@ namespace BitFaster.Caching
         /// Gets the bounded weight eviction policy, if any. This policy evicts items
         /// when their total weight exceeds capacity.
         /// </summary>
-        public Optional<IWeightBoundedPolicy> WeightedEviction { get; }
+        public Optional<IWeightBoundedPolicy> WeightBoundedEviction { get; }
 
         /// <summary>
         /// Gets the expire after write policy, if any. This policy evicts items after a 

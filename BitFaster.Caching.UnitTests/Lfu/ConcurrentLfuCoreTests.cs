@@ -224,15 +224,15 @@ namespace BitFaster.Caching.UnitTests.Lfu
         }
 
         [Fact]
-        public void WeightedEvictionPolicyCapacityReturnsCapacity()
+        public void WeightBoundedEvictionPolicyCapacityReturnsCapacity()
         {
             var cache = Create<int, int>();
 
-            cache.Policy.WeightedEviction.Value.Capacity.Should().Be(capacity);
+            cache.Policy.WeightBoundedEviction.Value.Capacity.Should().Be(capacity);
         }
 
         [Fact]
-        public void WeightedEvictionPolicyTrimRemovesNItems()
+        public void WeightBoundedEvictionPolicyTrimRemovesNItems()
         {
             var cache = Create<int, int>();
             for (int i = 0; i < 25; i++)
@@ -243,7 +243,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
 
             cache.Count.Should().Be(20);
 
-            cache.Policy.WeightedEviction.Value.Trim(5);
+            cache.Policy.WeightBoundedEviction.Value.Trim(5);
             DoMaintenance(cache);
 
             cache.Count.Should().Be(15);
@@ -259,7 +259,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
             cache.GetOrAdd(1, _ => 42);
             calculatedWeight = 7;
 
-            cache.Policy.WeightedEviction.Value.TryGetWeight(1, out var weight).Should().BeTrue();
+            cache.Policy.WeightBoundedEviction.Value.TryGetWeight(1, out var weight).Should().BeTrue();
 
             weight.Should().Be(assignedWeight);
             cache.Metrics.Value.Hits.Should().Be(0);
@@ -274,7 +274,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
             var cache = CreateWeighted();
             cache.AddOrUpdate(1, 3);
 
-            cache.Policy.WeightedEviction.Value.TryGetWeight(key, out var weight).Should().BeFalse();
+            cache.Policy.WeightBoundedEviction.Value.TryGetWeight(key, out var weight).Should().BeFalse();
 
             weight.Should().Be(0);
             cache.Metrics.Value.Misses.Should().Be(0);
@@ -289,7 +289,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
         {
             var cache = CreateFullWeightedCache();
 
-            cache.Policy.WeightedEviction.Value.Trim(weightToTrim);
+            cache.Policy.WeightBoundedEviction.Value.Trim(weightToTrim);
 
             cache.Count.Should().Be(remainingCount);
             WeightedConcurrentLfuCoreTests.AssertWeightedState(cache.Core);
@@ -302,7 +302,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
         {
             var cache = CreateWeighted();
 
-            Action trim = () => cache.Policy.WeightedEviction.Value.Trim(weightToTrim);
+            Action trim = () => cache.Policy.WeightBoundedEviction.Value.Trim(weightToTrim);
 
             trim.Should().Throw<ArgumentOutOfRangeException>().WithParameterName(nameof(weightToTrim));
         }
@@ -996,15 +996,15 @@ namespace BitFaster.Caching.UnitTests.Lfu
         }
 
         [Fact]
-        public void WeightedEvictionPolicyCapacityReturnsCapacity()
+        public void WeightBoundedEvictionPolicyCapacityReturnsCapacity()
         {
             var cache = Create<int, int>();
 
-            cache.Policy.WeightedEviction.Value.Capacity.Should().Be(capacity);
+            cache.Policy.WeightBoundedEviction.Value.Capacity.Should().Be(capacity);
         }
 
         [Fact]
-        public void WeightedEvictionPolicyTrimRemovesNItems()
+        public void WeightBoundedEvictionPolicyTrimRemovesNItems()
         {
             var cache = Create<int, int>();
             for (int i = 0; i < 25; i++)
@@ -1015,7 +1015,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
 
             cache.Count.Should().Be(20);
 
-            cache.Policy.WeightedEviction.Value.Trim(5);
+            cache.Policy.WeightBoundedEviction.Value.Trim(5);
             DoMaintenance(cache);
 
             cache.Count.Should().Be(15);
@@ -1029,7 +1029,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
             cache.DoMaintenance();
             cache.TryUpdate(1, 7).Should().BeTrue();
 
-            cache.Policy.WeightedEviction.Value.TryGetWeight(1, out var weight).Should().BeTrue();
+            cache.Policy.WeightBoundedEviction.Value.TryGetWeight(1, out var weight).Should().BeTrue();
 
             weight.Should().Be(7);
         }
