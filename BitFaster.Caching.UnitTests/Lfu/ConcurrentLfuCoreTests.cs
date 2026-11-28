@@ -21,7 +21,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
         private ICache<int, int> lfu;
 
         public abstract ICache<K, V> Create<K, V>();
-        public abstract void DoMaintenance<K, V>(ICache<K, V> cache);
+        internal abstract void DoMaintenance<K, V>(ICache<K, V> cache);
 
         public ConcurrentLfuCoreTests()
         {
@@ -196,7 +196,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
             return new ConcurrentTLfu<K, V>(capacity, new ExpireAfterWrite<K, V>(timeToLive));
         }
 
-        public override void DoMaintenance<K, V>(ICache<K, V> cache)
+        internal override void DoMaintenance<K, V>(ICache<K, V> cache)
         {
             var tlfu = cache as ConcurrentTLfu<K, V>;
             tlfu?.DoMaintenance();
@@ -215,7 +215,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
                 .Build();
         }
 
-        public override void DoMaintenance<K, V>(ICache<K, V> cache)
+        internal override void DoMaintenance<K, V>(ICache<K, V> cache)
         {
             ((WeightedConcurrentLfu<K, V, WeightedAccessOrderNode<K, V>, WeightedAccessOrderPolicy<K, V, EventPolicy<K, V>>>)cache).DoMaintenance();
         }
@@ -903,7 +903,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
                 .Build();
         }
 
-        public override void DoMaintenance<K, V>(ICache<K, V> cache)
+        internal override void DoMaintenance<K, V>(ICache<K, V> cache)
         {
             ((WeightedConcurrentLfu<K, V, WeightedTimeOrderNode<K, V>, WeightedExpireAfterPolicy<K, V, EventPolicy<K, V>>>)cache).DoMaintenance();
         }
