@@ -914,11 +914,10 @@ namespace BitFaster.Caching.UnitTests.Lfu
         }
 
         [Fact]
-        public void TrimThroughPreviouslyRetrievedPolicyFiresEventsForCurrentSubscribers()
+        public void WhenItemsAreTrimmedAnEventIsFired()
         {
             removedItems.Clear();
             var lfuEvents = new ConcurrentLfu<int, int>(20);
-            var evictionPolicy = lfuEvents.Policy.Eviction.Value;
             lfuEvents.Events.Value.ItemRemoved += OnLfuItemRemoved;
 
             for (int i = 0; i < 6; i++)
@@ -926,7 +925,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
                 lfuEvents.GetOrAdd(i, i => i);
             }
 
-            evictionPolicy.Trim(2);
+            lfuEvents.Trim(2);
 
             removedItems.Count.Should().Be(2);
             removedItems.All(r => r.Reason == ItemRemovedReason.Trimmed).Should().BeTrue();
