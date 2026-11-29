@@ -11,7 +11,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
     public class ConcurrentLfuBuilderTests
     {
         [Fact]
-        public void BuildWithWeigherEvictsByWeight()
+        public void BuildWithWeightedEntriesEvictsWhenTotalWeightExceedsCapacity()
         {
             var cache = CreateWeightedBuilder().Build();
 
@@ -23,7 +23,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
         }
 
         [Fact]
-        public void BuildWithWeigherAndEventsReportsWeightEviction()
+        public void BuildWithWeightedEntriesAndEventsRaisesItemRemovedOnWeightEviction()
         {
             var cache = CreateWeightedBuilder()
                 .WithEvents()
@@ -37,7 +37,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
         }
 
         [Fact]
-        public void BuildWithWeigherPreservesExpireAfterWrite()
+        public void BuildWithWeightedEntriesExposesExpireAfterWritePolicy()
         {
             var timeToLive = TimeSpan.FromMinutes(10);
             var cache = CreateWeightedBuilder()
@@ -52,7 +52,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
         }
 
         [Fact]
-        public void BuildWithWeigherAndEventsPreservesExpireAfterWrite()
+        public void BuildWithWeightedEntriesAndEventsExposesExpireAfterWritePolicy()
         {
             var timeToLive = TimeSpan.FromMinutes(10);
             var cache = CreateWeightedBuilder()
@@ -68,7 +68,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
         }
 
         [Fact]
-        public void BuildWithWeigherPreservesExpireAfterAccess()
+        public void BuildWithWeightedEntriesExposesExpireAfterAccessPolicy()
         {
             var timeToLive = TimeSpan.FromMinutes(10);
             var cache = CreateWeightedBuilder()
@@ -83,7 +83,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
         }
 
         [Fact]
-        public void BuildWithWeigherAndEventsPreservesExpireAfterAccess()
+        public void BuildWithWeightedEntriesAndEventsExposesExpireAfterAccessPolicy()
         {
             var timeToLive = TimeSpan.FromMinutes(10);
             var cache = CreateWeightedBuilder()
@@ -99,7 +99,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
         }
 
         [Fact]
-        public void BuildWithWeigherPreservesCustomExpiry()
+        public void BuildWithWeightedEntriesExposesCustomExpiryPolicy()
         {
             var cache = CreateWeightedBuilder()
                 .WithExpireAfter(new TestExpiryCalculator<int, int>((k, v) => Duration.FromMinutes(10)))
@@ -113,7 +113,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
         }
 
         [Fact]
-        public void BuildWithWeigherAndEventsPreservesCustomExpiry()
+        public void BuildWithWeightedEntriesAndEventsExposesCustomExpiryPolicy()
         {
             var cache = CreateWeightedBuilder()
                 .WithExpireAfter(new TestExpiryCalculator<int, int>((k, v) => Duration.FromMinutes(10)))
@@ -128,7 +128,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
         }
 
         [Fact]
-        public void WithWeigherNullCalculatorThrows()
+        public void WithWeightedEntriesRejectsNullWeightCalculator()
         {
             Action configure = () => new ConcurrentLfuBuilder<int, int>().WithWeightedEntries(null);
 
@@ -136,7 +136,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
         }
 
         [Fact]
-        public void BuildWithWeigherAndAtomicWrapperRejectsIncompatibleValueType()
+        public void BuildWithAtomicGetOrAddRejectsIncompatibleWeightCalculator()
         {
             var builder = new ConcurrentLfuBuilder<int, int>()
                 .WithWeightedEntries(new TestWeightCalculator<int, int>((k, v) => v))
@@ -147,7 +147,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
         }
 
         [Fact]
-        public void BuildWithWeigherAndScopedWrapperRejectsIncompatibleValueType()
+        public void BuildAsScopedCacheRejectsIncompatibleWeightCalculator()
         {
             var builder = new ConcurrentLfuBuilder<int, Disposable>()
                 .WithWeightedEntries(new TestWeightCalculator<int, Disposable>((k, v) => 1))
