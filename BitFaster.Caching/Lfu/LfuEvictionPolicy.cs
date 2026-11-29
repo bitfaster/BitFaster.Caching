@@ -28,7 +28,7 @@ namespace BitFaster.Caching.Lfu
 
         protected int Count => this.windowLru.Count + this.probationLru.Count + this.protectedLru.Count;
 
-        internal abstract List<LfuNode<K, V>> GetTrimCandidates(long amount);
+        internal abstract List<LfuNode<K, V>> GetTrimCandidates(long amount, ItemRemovedReason reason);
 
 #if DEBUG
         internal string FormatLfuString()

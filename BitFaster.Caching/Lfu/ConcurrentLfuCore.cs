@@ -152,16 +152,10 @@ namespace BitFaster.Caching.Lfu
 
         public void Clear()
         {
+            Trim(long.MaxValue, ItemRemovedReason.Cleared);
+
             lock (maintenanceLock)
             {
-                // Remove entries before maintenance can evict them with a different reason.
-                foreach (var node in this.dictionary.Values)
-                {
-                    Evict(node, ItemRemovedReason.Cleared);
-                }
-
-                Maintenance(reason: ItemRemovedReason.Cleared);
-
                 this.readBuffer.Clear();
                 this.writeBuffer.Clear();
                 this.cmSketch.Clear();
@@ -173,11 +167,16 @@ namespace BitFaster.Caching.Lfu
             if (amount < 0)
                 Throw.ArgOutOfRange(nameof(amount));
 
+            Trim(amount, ItemRemovedReason.Trimmed);
+        }
+
+        private void Trim(long amount, ItemRemovedReason reason)
+        {
             lock (maintenanceLock)
             {
-                Maintenance(reason: ItemRemovedReason.Trimmed);
+                Maintenance(reason: reason);
 
-                var candidates = this.policy.Eviction.GetTrimCandidates(amount);
+                var candidates = this.policy.Eviction.GetTrimCandidates(amount, reason);
 
 #if NET6_0_OR_GREATER
             foreach (var candidate in CollectionsMarshal.AsSpan(candidates))
@@ -185,7 +184,7 @@ namespace BitFaster.Caching.Lfu
                 foreach (var candidate in candidates)
 #endif
                 {
-                    Evict(candidate, ItemRemovedReason.Trimmed);
+                    Evict(candidate, reason);
                 }
             }
         }

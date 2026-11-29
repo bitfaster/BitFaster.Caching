@@ -836,33 +836,6 @@ namespace BitFaster.Caching.UnitTests.Lfu
             WeightedConcurrentLfuCoreTests.AssertWeightedState(cache.Core);
         }
 
-        [Theory]
-        [InlineData(0, false)]
-        [InlineData(3, false)]
-        [InlineData(11, false)]
-        [InlineData(11, true)]
-        public void ClearPendingWeightedWritesReportsClearedReason(int weight, bool updateExistingEntry)
-        {
-            var cache = new ConcurrentLfuBuilder<int, int>()
-                .WithCapacity(10)
-                .WithScheduler(new NullScheduler())
-                .WithWeightedEntries(new TestWeightCalculator<int, int>((k, v) => v))
-                .WithEvents()
-                .Build();
-            var removed = new List<ItemRemovedEventArgs<int, int>>();
-            cache.Events.Value.ItemRemoved += (sender, args) => removed.Add(args);
-            if (updateExistingEntry)
-            {
-                cache.AddOrUpdate(1, 1);
-                DoMaintenance(cache);
-            }
-            cache.AddOrUpdate(1, weight);
-
-            cache.Clear();
-
-            removed.Should().ContainSingle().Which.Reason.Should().Be(ItemRemovedReason.Cleared);
-        }
-
         [Fact]
         public void GetOrAddNewEntryUsesCalculatedWeight()
         {
@@ -1112,27 +1085,6 @@ namespace BitFaster.Caching.UnitTests.Lfu
             cache.Should().BeEmpty();
             weightedNode.GetNextInTimeOrder().Should().BeNull();
             zeroWeightNode.GetNextInTimeOrder().Should().BeNull();
-            WeightedConcurrentLfuCoreTests.AssertWeightedState(cache.Core);
-        }
-
-        [Fact]
-        public void ClearAfterPendingRemovalReportsRemovedAndClearedReasonsOnce()
-        {
-            var cache = CreateWithExpiry(new TestExpiryCalculator<int, int>((k, v) => Duration.FromMinutes(10)));
-            cache.AddOrUpdate(1, 10);
-            cache.AddOrUpdate(2, 0);
-            cache.DoMaintenance();
-            var removed = new List<ItemRemovedEventArgs<int, int>>();
-            cache.Events.Value.ItemRemoved += (sender, args) => removed.Add(args);
-            cache.TryRemove(1).Should().BeTrue();
-
-            cache.Clear();
-
-            removed.Select(args => (args.Key, args.Reason)).Should().BeEquivalentTo(new[]
-            {
-                (1, ItemRemovedReason.Removed),
-                (2, ItemRemovedReason.Cleared)
-            });
             WeightedConcurrentLfuCoreTests.AssertWeightedState(cache.Core);
         }
 

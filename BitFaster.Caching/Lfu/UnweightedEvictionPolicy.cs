@@ -13,7 +13,7 @@ namespace BitFaster.Caching.Lfu
         {
         }
 
-        internal override List<LfuNode<K, V>> GetTrimCandidates(long amount)
+        internal override List<LfuNode<K, V>> GetTrimCandidates(long amount, ItemRemovedReason reason)
         {
             int count = (int)Math.Min(amount, this.Count);
             var candidates = new List<LfuNode<K, V>>(count);
