@@ -156,12 +156,13 @@ namespace BitFaster.Caching.Lfu
         {
             lock (maintenanceLock)
             {
-                Maintenance(reason: ItemRemovedReason.Cleared);
-
+                // Remove entries before maintenance can evict them with a different reason.
                 foreach (var node in this.dictionary.Values)
                 {
                     Evict(node, ItemRemovedReason.Cleared);
                 }
+
+                Maintenance(reason: ItemRemovedReason.Cleared);
 
                 this.readBuffer.Clear();
                 this.writeBuffer.Clear();
