@@ -32,7 +32,7 @@ namespace BitFaster.Caching.Buffers
     /// and clearing must be performed by a single consumer. Null items are not supported.
     /// </remarks>
     [DebuggerDisplay("Count = {Count}/{Capacity}")]
-    public sealed class MpscGrowableArrayQueue<T> where T : class
+    public sealed class MpscGrowableBuffer<T> where T : class
     {
         private const int MaximumCapacity = 1 << 30;
         private static readonly object Jump = new();
@@ -56,12 +56,12 @@ namespace BitFaster.Caching.Buffers
         /// <param name="initialCapacity">The initial capacity, between 2 and 2^30.</param>
         /// <param name="maxCapacity">The maximum capacity, between 4 and 2^30, whose rounded value must not be less than the rounded initial capacity.</param>
         /// <exception cref="ArgumentOutOfRangeException">A capacity is outside its supported range.</exception>
-        public MpscGrowableArrayQueue(int initialCapacity, int maxCapacity)
+        public MpscGrowableBuffer(int initialCapacity, int maxCapacity)
             : this(initialCapacity, maxCapacity, null)
         {
         }
 
-        internal MpscGrowableArrayQueue(int initialCapacity, int maxCapacity, Func<int, object?[]>? bufferFactory)
+        internal MpscGrowableBuffer(int initialCapacity, int maxCapacity, Func<int, object?[]>? bufferFactory)
         {
             if (initialCapacity < 2 || initialCapacity > MaximumCapacity)
                 Throw.ArgOutOfRange(nameof(initialCapacity));

@@ -15,7 +15,7 @@ using Xunit;
 
 namespace BitFaster.Caching.UnitTests.Buffers
 {
-    public class MpscGrowableArrayQueueTests
+    public class MpscGrowableBufferTests
     {
         private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
 
@@ -28,7 +28,7 @@ namespace BitFaster.Caching.UnitTests.Buffers
         public void ConstructorWithInvalidCapacitiesThrowsBeforeAllocating(int initialCapacity, int maxCapacity, string parameterName)
         {
             bool allocated = false;
-            Action create = () => new MpscGrowableArrayQueue<string>(initialCapacity, maxCapacity, length =>
+            Action create = () => new MpscGrowableBuffer<string>(initialCapacity, maxCapacity, length =>
             {
                 allocated = true;
                 return new object[length];
@@ -45,7 +45,7 @@ namespace BitFaster.Caching.UnitTests.Buffers
         [InlineData(4, 4, 4)]
         public void TryAddUpToRoundedMaximumCapacitySucceedsThenReportsFull(int initialCapacity, int maxCapacity, int expectedCapacity)
         {
-            var queue = new MpscGrowableArrayQueue<string>(initialCapacity, maxCapacity);
+            var queue = new MpscGrowableBuffer<string>(initialCapacity, maxCapacity);
             for (int i = 0; i < expectedCapacity; i++)
             {
                 queue.TryAdd(i.ToString()).Should().Be(BufferStatus.Success);
@@ -68,7 +68,7 @@ namespace BitFaster.Caching.UnitTests.Buffers
         [Fact]
         public void TryAddNullThrowsWithoutReservingAnItem()
         {
-            var queue = new MpscGrowableArrayQueue<string>(2, 4);
+            var queue = new MpscGrowableBuffer<string>(2, 4);
 
             Action add = () => queue.TryAdd(null);
 
@@ -80,7 +80,7 @@ namespace BitFaster.Caching.UnitTests.Buffers
         [Fact]
         public void TryAddWithLargestMaximumCapacityGrowsWithoutIntegerOverflow()
         {
-            var queue = new MpscGrowableArrayQueue<string>(2, 1 << 30);
+            var queue = new MpscGrowableBuffer<string>(2, 1 << 30);
             for (int i = 0; i < 32; i++)
             {
                 queue.TryAdd(i.ToString()).Should().Be(BufferStatus.Success);
@@ -98,7 +98,7 @@ namespace BitFaster.Caching.UnitTests.Buffers
         public void TryTakeAcrossGrowthPreservesFifoAndReleasesOldBufferLinks()
         {
             var buffers = new List<object[]>();
-            var queue = new MpscGrowableArrayQueue<object>(2, 32, length =>
+            var queue = new MpscGrowableBuffer<object>(2, 32, length =>
             {
                 var buffer = new object[length];
                 buffers.Add(buffer);
@@ -131,7 +131,7 @@ namespace BitFaster.Caching.UnitTests.Buffers
         public void TryAddAfterConsumerProgressReusesInitialBufferWithoutGrowing()
         {
             int allocations = 0;
-            var queue = new MpscGrowableArrayQueue<string>(2, 64, length =>
+            var queue = new MpscGrowableBuffer<string>(2, 64, length =>
             {
                 allocations++;
                 return new object[length];
@@ -152,7 +152,7 @@ namespace BitFaster.Caching.UnitTests.Buffers
         public void TryAddAfterReachingMaximumReusesFinalBuffer()
         {
             int allocations = 0;
-            var queue = new MpscGrowableArrayQueue<string>(2, 16, length =>
+            var queue = new MpscGrowableBuffer<string>(2, 16, length =>
             {
                 allocations++;
                 return new object[length];
@@ -179,7 +179,7 @@ namespace BitFaster.Caching.UnitTests.Buffers
         [Fact]
         public void TryAddAndTryTakeAfterWrappingAndGrowingPreserveFifo()
         {
-            var queue = new MpscGrowableArrayQueue<string>(2, 32);
+            var queue = new MpscGrowableBuffer<string>(2, 32);
             for (int i = 0; i < 10; i++)
             {
                 queue.TryAdd("wrap").Should().Be(BufferStatus.Success);
@@ -288,7 +288,7 @@ namespace BitFaster.Caching.UnitTests.Buffers
             using var allocationStarted = new ManualResetEventSlim();
             using var resumeAllocation = new ManualResetEventSlim();
             int allocations = 0;
-            var queue = new MpscGrowableArrayQueue<string>(2, 8, length =>
+            var queue = new MpscGrowableBuffer<string>(2, 8, length =>
             {
                 if (Interlocked.Increment(ref allocations) == 2)
                 {
@@ -325,7 +325,7 @@ namespace BitFaster.Caching.UnitTests.Buffers
         public void TryAddAfterResizeAllocationFailureCanRetryWithoutLosingItems()
         {
             bool failAllocation = false;
-            var queue = new MpscGrowableArrayQueue<string>(2, 8, length =>
+            var queue = new MpscGrowableBuffer<string>(2, 8, length =>
                 failAllocation ? throw new OutOfMemoryException("Simulated allocation failure.") : new object[length]);
             queue.TryAdd("first").Should().Be(BufferStatus.Success);
             failAllocation = true;
@@ -348,7 +348,7 @@ namespace BitFaster.Caching.UnitTests.Buffers
         [InlineData(4)]
         public async Task TryAddFromMultipleProducersFillsWithoutExceedingCapacity(int producers)
         {
-            var queue = new MpscGrowableArrayQueue<Message>(2, 128);
+            var queue = new MpscGrowableBuffer<Message>(2, 128);
             var accepted = new int[producers];
 
             await RunProducersAndConsumer(producers, (producer, token) =>
@@ -384,7 +384,7 @@ namespace BitFaster.Caching.UnitTests.Buffers
         public async Task TryTakeWithConcurrentProducersPreservesEveryItemInProducerOrder(int producers, int initialCapacity)
         {
             const int itemsPerProducer = 2000;
-            var queue = new MpscGrowableArrayQueue<Message>(initialCapacity, 64);
+            var queue = new MpscGrowableBuffer<Message>(initialCapacity, 64);
             var next = new int[producers];
 
             await RunProducersAndConsumer(producers + 1, (worker, token) =>
@@ -431,9 +431,9 @@ namespace BitFaster.Caching.UnitTests.Buffers
             queue.TryTake(out _).Should().Be(BufferStatus.Empty);
         }
 
-        private static MpscGrowableArrayQueue<string> CreateFullQueue()
+        private static MpscGrowableBuffer<string> CreateFullQueue()
         {
-            var queue = new MpscGrowableArrayQueue<string>(2, 8);
+            var queue = new MpscGrowableBuffer<string>(2, 8);
             for (int i = 0; i < 8; i++)
             {
                 queue.TryAdd(i.ToString()).Should().Be(BufferStatus.Success);

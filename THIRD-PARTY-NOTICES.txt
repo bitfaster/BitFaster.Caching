@@ -1,7 +1,7 @@
-MpscGrowableArrayQueue
-=====================
+MpscGrowableBuffer
+==================
 
-The MpscGrowableArrayQueue implementation is adapted from Caffeine's shaded
+The MpscGrowableBuffer implementation is adapted from Caffeine's shaded
 copy of JCTools 2.0, by Nitsan Wakart and contributors. The implementation has
 been modified for C#, BitFaster's padded counters and BufferStatus API.
 
