@@ -50,6 +50,7 @@
       <PackagePath></PackagePath>
     </None>
     <None Include="ReadMe.md" Pack="true" PackagePath="\" />
+    <None Include="..\THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="\" />
   </ItemGroup>
 
   <ItemGroup>
