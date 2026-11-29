@@ -37,7 +37,7 @@ namespace BitFaster.Caching.Lfu
     /// Based on the Caffeine library by ben.manes@gmail.com (Ben Manes).
     /// https://github.com/ben-manes/caffeine
 
-    internal struct ConcurrentLfuCore<K, V, N, P, E> : IBoundedPolicy
+    internal struct ConcurrentLfuCore<K, V, N, P, E>
         where K : notnull
         where N : LfuNode<K, V>
         where P : struct, INodePolicy<K, V, N, E>
@@ -124,8 +124,6 @@ namespace BitFaster.Caching.Lfu
 
         public Optional<ICacheMetrics> Metrics => new(this.metrics);
 
-        public CachePolicy Policy => new(new Optional<IBoundedPolicy>(this), Optional<ITimePolicy>.None());
-
         public ICollection<K> Keys => this.dictionary.Keys;
 
 #if NET9_0_OR_GREATER
@@ -168,11 +166,6 @@ namespace BitFaster.Caching.Lfu
                 this.writeBuffer.Clear();
                 this.cmSketch.Clear();
             }
-        }
-
-        void IBoundedPolicy.Trim(int itemCount)
-        {
-            Trim(itemCount);
         }
 
         public void Trim(long amount)

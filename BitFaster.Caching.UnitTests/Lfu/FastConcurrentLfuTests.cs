@@ -354,7 +354,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
                     {
                         // This is a bit flaky below 2 secs pause - seems like it doesnt always
                         // remove the item
-                        
+
                         if (cache.Policy.ExpireAfterWrite.HasValue)
                         {
                             cache.Policy.ExpireAfterWrite.Value.TrimExpired();
@@ -386,14 +386,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
 
             cache.Count().Should().Be(expectedCapacity);
 
-            if (IsTimeOrder())
-            {
-                AsTimeOrder().Trim(10);
-            }
-            else
-            {
-                AsAccessOrder().Trim(10);
-            }
+            cache.Policy.Eviction.Value.Trim(10);
 
             cache.Count().Should().Be(expectedCapacity - 10);
         }

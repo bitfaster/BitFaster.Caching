@@ -250,6 +250,22 @@ namespace BitFaster.Caching.UnitTests.Lfu
             WeightedConcurrentLfuCoreTests.AssertWeightedState(cache.Core);
         }
 
+        [Fact]
+        public void TrimThroughWeightBoundedEvictionPolicyRemovesWeightFromCache()
+        {
+            var cache = CreateWeighted(100);
+            for (int key = 0; key < 5; key++)
+            {
+                cache.AddOrUpdate(key, 10);
+            }
+
+            cache.Policy.WeightBoundedEviction.Value.Trim(2);
+
+            cache.Count.Should().Be(4);
+            cache.Core.policy.eviction.WeightedSize.Should().Be(40);
+            WeightedConcurrentLfuCoreTests.AssertWeightedState(cache.Core);
+        }
+
         [Theory]
         [InlineData(0)]
         [InlineData(3)]
@@ -1454,35 +1470,6 @@ namespace BitFaster.Caching.UnitTests.Lfu
 
             core.policy.eviction.WeightedSize.Should().Be(0);
             AssertWeightedState(core);
-        }
-
-        [Fact]
-        public void TrimThroughBoxedWeightedPolicyRemovesWeightFromOriginalCore()
-        {
-            var core = CreateWeighted();
-            for (int key = 0; key < 5; key++)
-            {
-                core.AddOrUpdate(key, 10);
-            }
-            core.DoMaintenance();
-
-            core.Policy.Eviction.Value.Trim(2);
-
-            core.Count.Should().Be(4);
-            core.policy.eviction.WeightedSize.Should().Be(40);
-            AssertWeightedState(core);
-        }
-
-        [Theory]
-        [InlineData(-1)]
-        [InlineData(int.MinValue)]
-        public void TrimNegativeWeightThroughBoxedPolicyThrowsArgumentOutOfRange(int weightToTrim)
-        {
-            var core = CreateWeighted();
-
-            Action trim = () => core.Policy.Eviction.Value.Trim(weightToTrim);
-
-            trim.Should().Throw<ArgumentOutOfRangeException>();
         }
 
         [Fact]

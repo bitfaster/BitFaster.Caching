@@ -7,7 +7,7 @@ using System.Text;
 
 namespace BitFaster.Caching.Lfu
 {
-    // The core is copied by alternate lookups and IBoundedPolicy. Keep all eviction state reference-owned.
+    // The core is copied by alternate lookups. Keep all eviction state reference-owned.
     internal abstract class LfuEvictionPolicy<K, V>
         where K : notnull
     {
