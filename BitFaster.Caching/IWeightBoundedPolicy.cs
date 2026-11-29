@@ -11,12 +11,12 @@
         long Capacity { get; }
 
         /// <summary>
-        /// Trim entries from the cache.
+        /// Trim entries until at least the specified weight has been removed.
         /// </summary>
         /// <param name="weightToTrim">The requested weight to remove.</param>
         /// <remarks>
-        /// Currently delegates to item-count trimming rather than weight-based trimming.
-        /// Requests greater than <see cref="int.MaxValue"/> are clamped to that value.
+        /// Zero-weight entries are retained. If the requested weight exceeds the available
+        /// weight, all positive-weight entries are removed.
         /// </remarks>
         /// <exception cref="System.ArgumentOutOfRangeException">The requested weight is negative.</exception>
         void Trim(long weightToTrim);

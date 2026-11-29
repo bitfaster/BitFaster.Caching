@@ -1,4 +1,5 @@
-﻿using System.Runtime.CompilerServices;
+﻿using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 
 namespace BitFaster.Caching.Lfu
 {
@@ -28,6 +29,35 @@ namespace BitFaster.Caching.Lfu
         internal long WeightedSize => this.weightedSize;
         internal long WindowWeightedSize => this.windowWeightedSize;
         internal long ProtectedWeightedSize => this.protectedWeightedSize;
+
+        internal override List<LfuNode<K, V>> GetTrimCandidates(long amount, ItemRemovedReason reason)
+        {
+            var candidates = new List<LfuNode<K, V>>();
+            long remainingWeight = amount;
+
+            TakeCandidatesInLruOrder(this.probationLru, candidates, ref remainingWeight, reason);
+            TakeCandidatesInLruOrder(this.protectedLru, candidates, ref remainingWeight, reason);
+            TakeCandidatesInLruOrder(this.windowLru, candidates, ref remainingWeight, reason);
+
+            return candidates;
+        }
+
+        private static void TakeCandidatesInLruOrder(LfuNodeList<K, V> lru, List<LfuNode<K, V>> candidates, ref long remainingWeight, ItemRemovedReason reason)
+        {
+            var current = lru.First;
+
+            while (remainingWeight > 0 && current != null)
+            {
+                int weight = GetPolicyWeight(current);
+                if (!current.WasRemoved && (weight > 0 || reason == ItemRemovedReason.Cleared))
+                {
+                    candidates.Add(current);
+                    remainingWeight -= weight;
+                }
+
+                current = current.Next;
+            }
+        }
 
         internal void OnAccess(N node)
         {

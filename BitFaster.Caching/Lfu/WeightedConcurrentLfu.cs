@@ -86,7 +86,7 @@ namespace BitFaster.Caching.Lfu
             if (weightToTrim < 0)
                 Throw.ArgOutOfRange(nameof(weightToTrim));
 
-            core.Trim((int)Math.Min(weightToTrim, int.MaxValue));
+            core.Trim(weightToTrim);
         }
 
         public bool TryGetWeight<K1>(K1 key, out int weight)

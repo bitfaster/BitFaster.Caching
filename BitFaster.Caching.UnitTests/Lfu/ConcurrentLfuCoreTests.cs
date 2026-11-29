@@ -231,22 +231,39 @@ namespace BitFaster.Caching.UnitTests.Lfu
             cache.Policy.WeightBoundedEviction.Value.Capacity.Should().Be(capacity);
         }
 
-        [Fact]
-        public void WeightBoundedEvictionPolicyTrimRemovesNItems()
+        [Theory]
+        [InlineData(7L, new[] { 4 })]
+        [InlineData(10L, new int[0])]
+        public void TrimWeightBudgetUsesProbationThenProtectedThenWindow(long weightToTrim, int[] expectedKeys)
         {
-            var cache = Create<int, int>();
-            for (int i = 0; i < 25; i++)
+            var cache = CreateWeighted();
+            cache.AddOrUpdate(1, 2);
+            cache.AddOrUpdate(2, 3);
+            cache.AddOrUpdate(3, 4);
+            cache.AddOrUpdate(4, 1);
+            cache.TryGet(2, out _);
+            cache.DoMaintenance();
+
+            cache.Policy.WeightBoundedEviction.Value.Trim(weightToTrim);
+
+            cache.Keys.Should().BeEquivalentTo(expectedKeys);
+            WeightedConcurrentLfuCoreTests.AssertWeightedState(cache.Core);
+        }
+
+        [Fact]
+        public void TrimThroughWeightBoundedEvictionPolicyRemovesWeightFromCache()
+        {
+            var cache = CreateWeighted(100);
+            for (int key = 0; key < 5; key++)
             {
-                cache.GetOrAdd(i, k => k);
+                cache.AddOrUpdate(key, 10);
             }
-            DoMaintenance(cache);
 
-            cache.Count.Should().Be(20);
+            cache.Policy.WeightBoundedEviction.Value.Trim(2);
 
-            cache.Policy.WeightBoundedEviction.Value.Trim(5);
-            DoMaintenance(cache);
-
-            cache.Count.Should().Be(15);
+            cache.Count.Should().Be(4);
+            cache.Core.policy.eviction.WeightedSize.Should().Be(40);
+            WeightedConcurrentLfuCoreTests.AssertWeightedState(cache.Core);
         }
 
         [Theory]
@@ -281,18 +298,35 @@ namespace BitFaster.Caching.UnitTests.Lfu
         }
 
         [Theory]
-        [InlineData(0L, 4)]
-        [InlineData(2L, 2)]
-        [InlineData((long)int.MaxValue + 1, 0)]
-        [InlineData(long.MaxValue, 0)]
-        public void TrimNonNegativeRequestUsesExistingItemCountTrim(long weightToTrim, int remainingCount)
+        [InlineData(0L, 4, 10L)]
+        [InlineData(2L, 3, 7L)]
+        [InlineData(4L, 2, 2L)]
+        [InlineData(10L, 1, 0L)]
+        [InlineData((long)int.MaxValue + 1, 1, 0L)]
+        [InlineData(long.MaxValue, 1, 0L)]
+        public void TrimWeightBudgetRemovesEnoughWeightAndRetainsZeroWeightEntries(long weightToTrim, int remainingCount, long remainingWeight)
         {
             var cache = CreateFullWeightedCache();
 
             cache.Policy.WeightBoundedEviction.Value.Trim(weightToTrim);
 
             cache.Count.Should().Be(remainingCount);
+            cache.Core.policy.eviction.WeightedSize.Should().Be(remainingWeight);
             WeightedConcurrentLfuCoreTests.AssertWeightedState(cache.Core);
+        }
+
+        [Fact]
+        public void TrimWeightBudgetEmitsTrimmedEventForSelectedEntry()
+        {
+            var cache = CreateFullWeightedCache();
+            var removed = new List<ItemRemovedEventArgs<int, int>>();
+            cache.Events.Value.ItemRemoved += (sender, args) => removed.Add(args);
+
+            cache.Policy.WeightBoundedEviction.Value.Trim(2);
+
+            var removal = removed.Should().ContainSingle().Which;
+            removal.Key.Should().Be(1);
+            removal.Reason.Should().Be(ItemRemovedReason.Trimmed);
         }
 
         [Theory]
@@ -1004,21 +1038,54 @@ namespace BitFaster.Caching.UnitTests.Lfu
         }
 
         [Fact]
-        public void WeightBoundedEvictionPolicyTrimRemovesNItems()
+        public void TrimPendingWritesRemovesWeightAndUnlinksExpiryEntries()
         {
-            var cache = Create<int, int>();
-            for (int i = 0; i < 25; i++)
-            {
-                cache.GetOrAdd(i, k => k);
-            }
-            DoMaintenance(cache);
+            var cache = CreateWithExpiry(new TestExpiryCalculator<int, int>((k, v) => Duration.FromMinutes(10)));
+            cache.AddOrUpdate(1, 30);
+            cache.DoMaintenance();
+            cache.AddOrUpdate(2, 20);
+            cache.Core.TryGetNode(1, out var trimmedNode);
 
-            cache.Count.Should().Be(20);
+            cache.Policy.WeightBoundedEviction.Value.Trim(25);
 
-            cache.Policy.WeightBoundedEviction.Value.Trim(5);
-            DoMaintenance(cache);
+            cache.Keys.Should().ContainSingle().Which.Should().Be(2);
+            trimmedNode.GetNextInTimeOrder().Should().BeNull();
+            cache.Core.policy.eviction.WeightedSize.Should().Be(20);
+            WeightedConcurrentLfuCoreTests.AssertWeightedState(cache.Core);
+        }
 
-            cache.Count.Should().Be(15);
+        [Fact]
+        public void TrimPendingWeightUpdateUsesMaintainedWeightAndQueueOrder()
+        {
+            var cache = CreateWithExpiry(new TestExpiryCalculator<int, int>((k, v) => Duration.FromMinutes(10)));
+            cache.AddOrUpdate(1, 10);
+            cache.AddOrUpdate(2, 20);
+            cache.DoMaintenance();
+            cache.TryUpdate(1, 30).Should().BeTrue();
+
+            cache.Policy.WeightBoundedEviction.Value.Trim(20);
+
+            cache.Keys.Should().ContainSingle().Which.Should().Be(1);
+            cache.Core.policy.eviction.WeightedSize.Should().Be(30);
+            WeightedConcurrentLfuCoreTests.AssertWeightedState(cache.Core);
+        }
+
+        [Fact]
+        public void ClearWithZeroWeightEntriesRemovesAllEntriesAndUnlinksExpiry()
+        {
+            var cache = CreateWithExpiry(new TestExpiryCalculator<int, int>((k, v) => Duration.FromMinutes(10)));
+            cache.AddOrUpdate(1, 10);
+            cache.AddOrUpdate(2, 0);
+            cache.DoMaintenance();
+            cache.Core.TryGetNode(1, out var weightedNode);
+            cache.Core.TryGetNode(2, out var zeroWeightNode);
+
+            cache.Clear();
+
+            cache.Should().BeEmpty();
+            weightedNode.GetNextInTimeOrder().Should().BeNull();
+            zeroWeightNode.GetNextInTimeOrder().Should().BeNull();
+            WeightedConcurrentLfuCoreTests.AssertWeightedState(cache.Core);
         }
 
         [Fact]
@@ -1354,23 +1421,6 @@ namespace BitFaster.Caching.UnitTests.Lfu
             core.DoMaintenance();
 
             core.policy.eviction.WeightedSize.Should().Be(0);
-            AssertWeightedState(core);
-        }
-
-        [Fact]
-        public void TrimThroughBoxedPolicySharesAccountingWithOriginalCore()
-        {
-            var core = CreateWeighted();
-            for (int key = 0; key < 5; key++)
-            {
-                core.AddOrUpdate(key, 10);
-            }
-            core.DoMaintenance();
-
-            core.Policy.Eviction.Value.Trim(2);
-
-            core.Count.Should().Be(3);
-            core.policy.eviction.WeightedSize.Should().Be(30);
             AssertWeightedState(core);
         }
 

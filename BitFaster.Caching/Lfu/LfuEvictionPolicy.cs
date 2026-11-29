@@ -1,5 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 
 #if DEBUG
 using System.Linq;
@@ -8,7 +7,7 @@ using System.Text;
 
 namespace BitFaster.Caching.Lfu
 {
-    // The core is copied by alternate lookups and IBoundedPolicy. Keep all eviction state reference-owned.
+    // The core is copied by alternate lookups. Keep all eviction state reference-owned.
     internal abstract class LfuEvictionPolicy<K, V>
         where K : notnull
     {
@@ -29,32 +28,7 @@ namespace BitFaster.Caching.Lfu
 
         protected int Count => this.windowLru.Count + this.probationLru.Count + this.protectedLru.Count;
 
-        internal List<LfuNode<K, V>> GetTrimCandidates(int itemCount)
-        {
-            itemCount = Math.Min(itemCount, this.Count);
-            var candidates = new List<LfuNode<K, V>>(itemCount);
-
-            TakeCandidatesInLruOrder(this.probationLru, candidates, itemCount);
-            TakeCandidatesInLruOrder(this.protectedLru, candidates, itemCount);
-            TakeCandidatesInLruOrder(this.windowLru, candidates, itemCount);
-
-            return candidates;
-        }
-
-        private static void TakeCandidatesInLruOrder(LfuNodeList<K, V> lru, List<LfuNode<K, V>> candidates, int itemCount)
-        {
-            var current = lru.First;
-
-            while (candidates.Count < itemCount && current != null)
-            {
-                if (!current.WasRemoved)
-                {
-                    candidates.Add(current);
-                }
-
-                current = current.Next;
-            }
-        }
+        internal abstract List<LfuNode<K, V>> GetTrimCandidates(long amount, ItemRemovedReason reason);
 
 #if DEBUG
         internal string FormatLfuString()

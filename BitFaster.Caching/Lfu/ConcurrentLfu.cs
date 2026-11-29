@@ -89,7 +89,7 @@ namespace BitFaster.Caching.Lfu
         internal ref EventPolicy<K, V> EventPolicyRef => ref this.core.eventPolicy;
 
         ///<inheritdoc/>
-        public CachePolicy Policy => core.Policy;
+        public CachePolicy Policy => new(new Optional<IBoundedPolicy>(this), Optional<ITimePolicy>.None());
 
         ///<inheritdoc/>
         public ICollection<K> Keys => core.Keys;
