@@ -164,9 +164,6 @@ namespace BitFaster.Caching.Lfu
 
         public void Trim(long amount)
         {
-            if (amount < 0)
-                Throw.ArgOutOfRange(nameof(amount));
-
             Trim(amount, ItemRemovedReason.Trimmed);
         }
 
