@@ -37,7 +37,7 @@ namespace BitFaster.Caching.Lfu
     /// Based on the Caffeine library by ben.manes@gmail.com (Ben Manes).
     /// https://github.com/ben-manes/caffeine
 
-    internal struct ConcurrentLfuCore<K, V, N, P, E> : IBoundedPolicy
+    internal struct ConcurrentLfuCore<K, V, N, P, E>
         where K : notnull
         where N : LfuNode<K, V>
         where P : struct, INodePolicy<K, V, N, E>
@@ -124,8 +124,6 @@ namespace BitFaster.Caching.Lfu
 
         public Optional<ICacheMetrics> Metrics => new(this.metrics);
 
-        public CachePolicy Policy => new(new Optional<IBoundedPolicy>(this), Optional<ITimePolicy>.None());
-
         public ICollection<K> Keys => this.dictionary.Keys;
 
 #if NET9_0_OR_GREATER
@@ -154,7 +152,7 @@ namespace BitFaster.Caching.Lfu
 
         public void Clear()
         {
-            Trim(int.MaxValue, ItemRemovedReason.Cleared);
+            Trim(long.MaxValue, ItemRemovedReason.Cleared);
 
             lock (maintenanceLock)
             {
@@ -164,18 +162,18 @@ namespace BitFaster.Caching.Lfu
             }
         }
 
-        public void Trim(int itemCount)
+        public void Trim(long amount)
         {
-            Trim(itemCount, ItemRemovedReason.Trimmed);
+            Trim(amount, ItemRemovedReason.Trimmed);
         }
 
-        private void Trim(int itemCount, ItemRemovedReason reason)
+        private void Trim(long amount, ItemRemovedReason reason)
         {
             lock (maintenanceLock)
             {
                 Maintenance(reason: reason);
 
-                var candidates = this.policy.Eviction.GetTrimCandidates(itemCount);
+                var candidates = this.policy.Eviction.GetTrimCandidates(amount, reason);
 
 #if NET6_0_OR_GREATER
             foreach (var candidate in CollectionsMarshal.AsSpan(candidates))

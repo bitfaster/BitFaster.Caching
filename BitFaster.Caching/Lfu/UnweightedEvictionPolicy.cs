@@ -1,4 +1,6 @@
-﻿using System.Diagnostics;
+﻿using System;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 
 namespace BitFaster.Caching.Lfu
@@ -9,6 +11,33 @@ namespace BitFaster.Caching.Lfu
         internal UnweightedEvictionPolicy(int capacity)
             : base(new LfuCapacityPartition(capacity))
         {
+        }
+
+        internal override List<LfuNode<K, V>> GetTrimCandidates(long amount, ItemRemovedReason reason)
+        {
+            int count = (int)Math.Min(amount, this.Count);
+            var candidates = new List<LfuNode<K, V>>(count);
+
+            TakeCandidatesInLruOrder(this.probationLru, candidates, count);
+            TakeCandidatesInLruOrder(this.protectedLru, candidates, count);
+            TakeCandidatesInLruOrder(this.windowLru, candidates, count);
+
+            return candidates;
+        }
+
+        private static void TakeCandidatesInLruOrder(LfuNodeList<K, V> lru, List<LfuNode<K, V>> candidates, int itemCount)
+        {
+            var current = lru.First;
+
+            while (candidates.Count < itemCount && current != null)
+            {
+                if (!current.WasRemoved)
+                {
+                    candidates.Add(current);
+                }
+
+                current = current.Next;
+            }
         }
 
         internal void OnAccess(LfuNode<K, V> node)

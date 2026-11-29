@@ -111,7 +111,7 @@ namespace BitFaster.Caching.Lfu
                 return new CachePolicy(new Optional<IBoundedPolicy>(this), afterWrite, afterAccess, afterCustom);
             }
 
-            return core.Policy;
+            return new CachePolicy(new Optional<IBoundedPolicy>(this), Optional<ITimePolicy>.None());
         }
 
         TimeSpan ITimePolicy.TimeToLive
