@@ -6,29 +6,29 @@ namespace BitFaster.Caching.Lfu
     internal interface INodeWeight<N>
     {
         int GetWeight(N node);
-        int GetPolicyWeight(N node);
-        void SetPolicyWeight(N node, int weight);
+        int GetAccountedWeight(N node);
+        void SetAccountedWeight(N node, int weight);
     }
 
-    internal sealed class WeightedEvictionPolicy<K, V, N, W> : LfuEvictionPolicy<K, V>
+    internal sealed class WeightBoundedEvictionPolicy<K, V, N, W> : LfuEvictionPolicy<K, V>
         where K : notnull
         where N : LfuNode<K, V>
         where W : struct, INodeWeight<N>
     {
         private const int QueueTransferThreshold = 1000;
 
-        private long weightedSize;
-        private long windowWeightedSize;
-        private long protectedWeightedSize;
+        private long totalWeight;
+        private long windowWeight;
+        private long protectedWeight;
 
-        internal WeightedEvictionPolicy(int capacity)
-            : base(new LfuCapacityPartition(capacity, weighted: true))
+        internal WeightBoundedEvictionPolicy(int capacity)
+            : base(LfuCapacityPartition.CreateWeightBounded(capacity))
         {
         }
 
-        internal long WeightedSize => this.weightedSize;
-        internal long WindowWeightedSize => this.windowWeightedSize;
-        internal long ProtectedWeightedSize => this.protectedWeightedSize;
+        internal long TotalWeight => this.totalWeight;
+        internal long WindowWeight => this.windowWeight;
+        internal long ProtectedWeight => this.protectedWeight;
 
         internal override List<LfuNode<K, V>> GetTrimCandidates(long amount, ItemRemovedReason reason)
         {
@@ -48,7 +48,7 @@ namespace BitFaster.Caching.Lfu
 
             while (remainingWeight > 0 && current != null)
             {
-                int weight = GetPolicyWeight(current);
+                int weight = GetAccountedWeight(current);
                 if (!current.WasRemoved && (weight > 0 || reason == ItemRemovedReason.Cleared))
                 {
                     candidates.Add(current);
@@ -81,14 +81,14 @@ namespace BitFaster.Caching.Lfu
         {
             bool updated = node.list != null;
             int weight = default(W).GetWeight(node);
-            long delta = weight - GetPolicyWeight(node);
-            default(W).SetPolicyWeight(node, weight);
-            this.weightedSize += delta;
+            long weightDelta = weight - GetAccountedWeight(node);
+            default(W).SetAccountedWeight(node, weight);
+            this.totalWeight += weightDelta;
 
             switch (node.Position)
             {
                 case Position.Window:
-                    this.windowWeightedSize += delta;
+                    this.windowWeight += weightDelta;
                     if (!updated)
                     {
                         if (weight > this.Capacity.Window)
@@ -116,7 +116,7 @@ namespace BitFaster.Caching.Lfu
                     }
                     break;
                 case Position.Protected:
-                    this.protectedWeightedSize += delta;
+                    this.protectedWeight += weightDelta;
                     this.protectedLru.MoveToEnd(node);
                     break;
             }
@@ -136,18 +136,18 @@ namespace BitFaster.Caching.Lfu
                 return;
             }
 
-            int weight = GetPolicyWeight(node);
-            this.weightedSize -= weight;
+            int weight = GetAccountedWeight(node);
+            this.totalWeight -= weight;
             if (node.Position == Position.Window)
             {
-                this.windowWeightedSize -= weight;
+                this.windowWeight -= weight;
             }
             else if (node.Position == Position.Protected)
             {
-                this.protectedWeightedSize -= weight;
+                this.protectedWeight -= weight;
             }
 
-            default(W).SetPolicyWeight(node, 0);
+            default(W).SetAccountedWeight(node, 0);
             node.list.Remove(node);
         }
 
@@ -161,7 +161,7 @@ namespace BitFaster.Caching.Lfu
 
         internal void OptimizePartitioning(ICacheMetrics metrics, int sampleThreshold)
         {
-            int adjustment = this.Capacity.DetermineWeightedAdjustment(metrics, sampleThreshold);
+            int adjustment = this.Capacity.DetermineWindowWeightAdjustment(metrics, sampleThreshold);
             if (adjustment > 0)
             {
                 IncreaseWindow(adjustment);
@@ -176,14 +176,14 @@ namespace BitFaster.Caching.Lfu
 
         // W is a struct so these accessors specialize to the concrete node layout, without virtual node members.
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static int GetPolicyWeight(LfuNode<K, V> node)
+        private static int GetAccountedWeight(LfuNode<K, V> node)
         {
-            return default(W).GetPolicyWeight((N)node);
+            return default(W).GetAccountedWeight((N)node);
         }
 
         private void PromoteProbation(LfuNode<K, V> node)
         {
-            int weight = GetPolicyWeight(node);
+            int weight = GetAccountedWeight(node);
             if (weight > this.Capacity.Protected)
             {
                 this.probationLru.MoveToEnd(node);
@@ -193,7 +193,7 @@ namespace BitFaster.Caching.Lfu
             this.probationLru.Remove(node);
             this.protectedLru.AddLast(node);
             node.Position = Position.Protected;
-            this.protectedWeightedSize += weight;
+            this.protectedWeight += weight;
             ReFitProtected();
         }
 
@@ -202,17 +202,17 @@ namespace BitFaster.Caching.Lfu
             LfuNode<K, V>? first = null;
             var node = this.windowLru.First;
 
-            while (this.windowWeightedSize > this.Capacity.Window && node != null)
+            while (this.windowWeight > this.Capacity.Window && node != null)
             {
                 var next = node.Next;
-                int weight = GetPolicyWeight(node);
+                int weight = GetAccountedWeight(node);
                 if (weight != 0)
                 {
                     first ??= node;
                     this.windowLru.Remove(node);
                     this.probationLru.AddLast(node);
                     node.Position = Position.Probation;
-                    this.windowWeightedSize -= weight;
+                    this.windowWeight -= weight;
                 }
 
                 node = next;
@@ -228,7 +228,7 @@ namespace BitFaster.Caching.Lfu
             var victim = this.probationLru.First;
             var candidateQueue = Position.Probation;
 
-            while (this.weightedSize > this.Capacity.Capacity)
+            while (this.totalWeight > this.Capacity.Capacity)
             {
                 if (candidate == null && candidateQueue == Position.Probation)
                 {
@@ -243,13 +243,13 @@ namespace BitFaster.Caching.Lfu
                     continue;
                 }
 
-                if (victim != null && GetPolicyWeight(victim) == 0)
+                if (victim != null && GetAccountedWeight(victim) == 0)
                 {
                     victim = victim.Next;
                     continue;
                 }
 
-                if (candidate != null && GetPolicyWeight(candidate) == 0)
+                if (candidate != null && GetAccountedWeight(candidate) == 0)
                 {
                     candidate = candidate.Next;
                     continue;
@@ -287,7 +287,7 @@ namespace BitFaster.Caching.Lfu
                     continue;
                 }
 
-                if (candidate.WasRemoved || GetPolicyWeight(candidate) > this.Capacity.Capacity)
+                if (candidate.WasRemoved || GetAccountedWeight(candidate) > this.Capacity.Capacity)
                 {
                     var evictee = candidate;
                     candidate = candidate.Next;
@@ -313,11 +313,11 @@ namespace BitFaster.Caching.Lfu
 
         private void ReFitProtected()
         {
-            while (this.protectedWeightedSize > this.Capacity.Protected)
+            while (this.protectedWeight > this.Capacity.Protected)
             {
                 var demoted = this.protectedLru.First;
                 this.protectedLru.RemoveFirst();
-                this.protectedWeightedSize -= GetPolicyWeight(demoted);
+                this.protectedWeight -= GetAccountedWeight(demoted);
                 demoted.Position = Position.Probation;
                 this.probationLru.AddLast(demoted);
             }
@@ -337,7 +337,7 @@ namespace BitFaster.Caching.Lfu
             {
                 var candidate = this.probationLru.First;
                 bool probation = true;
-                if (candidate == null || quota < GetPolicyWeight(candidate))
+                if (candidate == null || quota < GetAccountedWeight(candidate))
                 {
                     candidate = this.protectedLru.First;
                     probation = false;
@@ -348,7 +348,7 @@ namespace BitFaster.Caching.Lfu
                     break;
                 }
 
-                int weight = GetPolicyWeight(candidate);
+                int weight = GetAccountedWeight(candidate);
                 if (quota < weight)
                 {
                     break;
@@ -361,11 +361,11 @@ namespace BitFaster.Caching.Lfu
                 }
                 else
                 {
-                    this.protectedWeightedSize -= weight;
+                    this.protectedWeight -= weight;
                     this.protectedLru.Remove(candidate);
                 }
 
-                this.windowWeightedSize += weight;
+                this.windowWeight += weight;
                 this.windowLru.AddLast(candidate);
                 candidate.Position = Position.Window;
             }
@@ -389,14 +389,14 @@ namespace BitFaster.Caching.Lfu
                     break;
                 }
 
-                int weight = GetPolicyWeight(candidate);
+                int weight = GetAccountedWeight(candidate);
                 if (quota < weight)
                 {
                     break;
                 }
 
                 quota -= weight;
-                this.windowWeightedSize -= weight;
+                this.windowWeight -= weight;
                 this.windowLru.Remove(candidate);
                 this.probationLru.AddLast(candidate);
                 candidate.Position = Position.Probation;

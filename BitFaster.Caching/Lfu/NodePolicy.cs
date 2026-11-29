@@ -28,7 +28,7 @@ namespace BitFaster.Caching.Lfu
         where K : notnull
         where E : struct, IEventPolicy<K, V>
     {
-        internal UnweightedEvictionPolicy<K, V> eviction;
+        internal EntryBoundedEvictionPolicy<K, V> eviction;
 
         public LfuEvictionPolicy<K, V> Eviction => this.eviction;
 
@@ -36,7 +36,7 @@ namespace BitFaster.Caching.Lfu
 
         public void Initialize(int capacity)
         {
-            this.eviction = new UnweightedEvictionPolicy<K, V>(capacity);
+            this.eviction = new EntryBoundedEvictionPolicy<K, V>(capacity);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -84,7 +84,7 @@ namespace BitFaster.Caching.Lfu
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void OnEvict(AccessOrderNode<K, V> node)
         {
-            UnweightedEvictionPolicy<K, V>.Remove(node);
+            EntryBoundedEvictionPolicy<K, V>.Remove(node);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -110,7 +110,7 @@ namespace BitFaster.Caching.Lfu
         where K : notnull
         where E : struct, IEventPolicy<K, V>
     {
-        internal UnweightedEvictionPolicy<K, V> eviction;
+        internal EntryBoundedEvictionPolicy<K, V> eviction;
         private ExpiryPolicy<K, V> expiry;
 
         public ExpireAfterPolicy(IExpiryCalculator<K, V> expiryCalculator)
@@ -125,7 +125,7 @@ namespace BitFaster.Caching.Lfu
 
         public void Initialize(int capacity)
         {
-            this.eviction = new UnweightedEvictionPolicy<K, V>(capacity);
+            this.eviction = new EntryBoundedEvictionPolicy<K, V>(capacity);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -178,7 +178,7 @@ namespace BitFaster.Caching.Lfu
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void OnEvict(TimeOrderNode<K, V> node)
         {
-            UnweightedEvictionPolicy<K, V>.Remove(node);
+            EntryBoundedEvictionPolicy<K, V>.Remove(node);
             TimerWheel<K, V>.Deschedule(node);
         }
 

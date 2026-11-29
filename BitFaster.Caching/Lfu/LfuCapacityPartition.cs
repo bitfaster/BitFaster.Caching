@@ -46,28 +46,26 @@ namespace BitFaster.Caching.Lfu
             previousHitRate = 1.0;
         }
 
-        internal LfuCapacityPartition(int totalCapacity, bool weighted)
-            : this(totalCapacity)
+        internal static LfuCapacityPartition CreateWeightBounded(int totalCapacity)
         {
-            if (weighted)
-            {
-                double initialStep = Math.Max(HillClimberStepPercent * totalCapacity, HillClimberMinStep);
-                stepSize = totalCapacity <= SmallCacheThreshold ? initialStep : -initialStep;
-            }
+            var partition = new LfuCapacityPartition(totalCapacity);
+            double initialStep = Math.Max(HillClimberStepPercent * totalCapacity, HillClimberMinStep);
+            partition.stepSize = totalCapacity <= SmallCacheThreshold ? initialStep : -initialStep;
+            return partition;
         }
 
         /// <summary>
-        /// Gets the number of items permitted in the window LRU.
+        /// Gets the window LRU capacity, in entries or weight units.
         /// </summary>
         public int Window => this.windowCapacity;
 
         /// <summary>
-        /// Gets the number of items permitted in the protected LRU.
+        /// Gets the protected LRU capacity, in entries or weight units.
         /// </summary>
         public int Protected => this.protectedCapacity;
 
         /// <summary>
-        /// Gets the number of items permitted in the probation LRU.
+        /// Gets the probation LRU capacity, in entries or weight units.
         /// </summary>
         public int Probation => this.probationCapacity;
 
@@ -97,13 +95,13 @@ namespace BitFaster.Caching.Lfu
             (windowCapacity, protectedCapacity, probationCapacity) = ComputeQueueCapacity(max, mainRatio);
         }
 
-        internal int DetermineWeightedAdjustment(ICacheMetrics metrics, int sampleThreshold)
+        internal int DetermineWindowWeightAdjustment(ICacheMetrics metrics, int sampleThreshold)
         {
             double restartStep = Math.Max(HillClimberStepPercent * max, HillClimberMinStep);
             return TryDetermineAdjustment(metrics, sampleThreshold, restartStep, out double amount) ? (int)amount : 0;
         }
 
-        // Weighted adaptation transfers only whole nodes. The eviction policy returns any unused quota.
+        // A weight-bounded policy transfers whole nodes and returns any unused weight quota.
         internal int ResizeWindow(int adjustment)
         {
             int amount = Math.Max(1 - windowCapacity, Math.Min(adjustment, protectedCapacity));
