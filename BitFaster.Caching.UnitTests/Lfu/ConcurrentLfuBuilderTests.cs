@@ -10,63 +10,125 @@ namespace BitFaster.Caching.UnitTests.Lfu
 {
     public class ConcurrentLfuBuilderTests
     {
-        [Theory]
-        [InlineData(false, 0)]
-        [InlineData(true, 0)]
-        [InlineData(false, 1)]
-        [InlineData(true, 1)]
-        [InlineData(false, 2)]
-        [InlineData(true, 2)]
-        [InlineData(false, 3)]
-        [InlineData(true, 3)]
-        public void BuildWithWeigherComposesWeightBudgetExpiryAndEvents(bool withEvents, int expiryMode)
+        [Fact]
+        public void BuildWithWeightedEntriesEvictsWhenTotalWeightExceedsCapacity()
         {
-            var builder = new ConcurrentLfuBuilder<int, int>()
-                .WithCapacity(10)
-                .WithScheduler(new ForegroundScheduler())
-                .WithWeightedEntries(new TestWeightCalculator<int, int>((k, v) => v));
-            if (withEvents)
-            {
-                builder.WithEvents();
-            }
-            switch (expiryMode)
-            {
-                case 1:
-                    builder.WithExpireAfterWrite(TimeSpan.FromMinutes(10));
-                    break;
-                case 2:
-                    builder.WithExpireAfterAccess(TimeSpan.FromMinutes(10));
-                    break;
-                case 3:
-                    builder.WithExpireAfter(new TestExpiryCalculator<int, int>((k, v) => Duration.FromMinutes(10)));
-                    break;
-            }
+            var cache = CreateWeightedBuilder().Build();
 
-            var cache = builder.Build();
-            var removed = new List<ItemRemovedEventArgs<int, int>>();
-            if (withEvents)
-            {
-                cache.Events.Value.ItemRemoved += (sender, args) => removed.Add(args);
-            }
-            cache.AddOrUpdate(1, 6);
-            cache.AddOrUpdate(2, 6);
-
-            cache.Count.Should().Be(1);
-            cache.Events.HasValue.Should().Be(withEvents);
-            cache.Policy.Eviction.HasValue.Should().Be(!withEvents);
-            cache.Policy.WeightBoundedEviction.HasValue.Should().Be(withEvents);
-            cache.Policy.ExpireAfterWrite.HasValue.Should().Be(expiryMode == 1);
-            cache.Policy.ExpireAfterAccess.HasValue.Should().Be(expiryMode == 2);
-            cache.Policy.ExpireAfter.HasValue.Should().Be(expiryMode == 3);
-            ((ITimePolicy)cache).TimeToLive.Should().Be(expiryMode == 1 || expiryMode == 2 ? TimeSpan.FromMinutes(10) : TimeSpan.Zero);
-            if (withEvents)
-            {
-                removed.Should().ContainSingle().Which.Reason.Should().Be(ItemRemovedReason.Evicted);
-            }
+            AssertWeightEvictionWithoutEvents(cache);
+            cache.Policy.ExpireAfterWrite.HasValue.Should().BeFalse();
+            cache.Policy.ExpireAfterAccess.HasValue.Should().BeFalse();
+            cache.Policy.ExpireAfter.HasValue.Should().BeFalse();
+            ((ITimePolicy)cache).TimeToLive.Should().Be(TimeSpan.Zero);
         }
 
         [Fact]
-        public void WithWeigherNullCalculatorThrows()
+        public void BuildWithWeightedEntriesAndEventsRaisesItemRemovedOnWeightEviction()
+        {
+            var cache = CreateWeightedBuilder()
+                .WithEvents()
+                .Build();
+
+            AssertWeightEvictionWithEvents(cache);
+            cache.Policy.ExpireAfterWrite.HasValue.Should().BeFalse();
+            cache.Policy.ExpireAfterAccess.HasValue.Should().BeFalse();
+            cache.Policy.ExpireAfter.HasValue.Should().BeFalse();
+            ((ITimePolicy)cache).TimeToLive.Should().Be(TimeSpan.Zero);
+        }
+
+        [Fact]
+        public void BuildWithWeightedEntriesExposesExpireAfterWritePolicy()
+        {
+            var timeToLive = TimeSpan.FromMinutes(10);
+            var cache = CreateWeightedBuilder()
+                .WithExpireAfterWrite(timeToLive)
+                .Build();
+
+            AssertWeightEvictionWithoutEvents(cache);
+            cache.Policy.ExpireAfterWrite.HasValue.Should().BeTrue();
+            cache.Policy.ExpireAfterAccess.HasValue.Should().BeFalse();
+            cache.Policy.ExpireAfter.HasValue.Should().BeFalse();
+            ((ITimePolicy)cache).TimeToLive.Should().Be(timeToLive);
+        }
+
+        [Fact]
+        public void BuildWithWeightedEntriesAndEventsExposesExpireAfterWritePolicy()
+        {
+            var timeToLive = TimeSpan.FromMinutes(10);
+            var cache = CreateWeightedBuilder()
+                .WithExpireAfterWrite(timeToLive)
+                .WithEvents()
+                .Build();
+
+            AssertWeightEvictionWithEvents(cache);
+            cache.Policy.ExpireAfterWrite.HasValue.Should().BeTrue();
+            cache.Policy.ExpireAfterAccess.HasValue.Should().BeFalse();
+            cache.Policy.ExpireAfter.HasValue.Should().BeFalse();
+            ((ITimePolicy)cache).TimeToLive.Should().Be(timeToLive);
+        }
+
+        [Fact]
+        public void BuildWithWeightedEntriesExposesExpireAfterAccessPolicy()
+        {
+            var timeToLive = TimeSpan.FromMinutes(10);
+            var cache = CreateWeightedBuilder()
+                .WithExpireAfterAccess(timeToLive)
+                .Build();
+
+            AssertWeightEvictionWithoutEvents(cache);
+            cache.Policy.ExpireAfterAccess.HasValue.Should().BeTrue();
+            cache.Policy.ExpireAfterWrite.HasValue.Should().BeFalse();
+            cache.Policy.ExpireAfter.HasValue.Should().BeFalse();
+            ((ITimePolicy)cache).TimeToLive.Should().Be(timeToLive);
+        }
+
+        [Fact]
+        public void BuildWithWeightedEntriesAndEventsExposesExpireAfterAccessPolicy()
+        {
+            var timeToLive = TimeSpan.FromMinutes(10);
+            var cache = CreateWeightedBuilder()
+                .WithExpireAfterAccess(timeToLive)
+                .WithEvents()
+                .Build();
+
+            AssertWeightEvictionWithEvents(cache);
+            cache.Policy.ExpireAfterAccess.HasValue.Should().BeTrue();
+            cache.Policy.ExpireAfterWrite.HasValue.Should().BeFalse();
+            cache.Policy.ExpireAfter.HasValue.Should().BeFalse();
+            ((ITimePolicy)cache).TimeToLive.Should().Be(timeToLive);
+        }
+
+        [Fact]
+        public void BuildWithWeightedEntriesExposesCustomExpiryPolicy()
+        {
+            var cache = CreateWeightedBuilder()
+                .WithExpireAfter(new TestExpiryCalculator<int, int>((k, v) => Duration.FromMinutes(10)))
+                .Build();
+
+            AssertWeightEvictionWithoutEvents(cache);
+            cache.Policy.ExpireAfter.HasValue.Should().BeTrue();
+            cache.Policy.ExpireAfterWrite.HasValue.Should().BeFalse();
+            cache.Policy.ExpireAfterAccess.HasValue.Should().BeFalse();
+            ((ITimePolicy)cache).TimeToLive.Should().Be(TimeSpan.Zero);
+        }
+
+        [Fact]
+        public void BuildWithWeightedEntriesAndEventsExposesCustomExpiryPolicy()
+        {
+            var cache = CreateWeightedBuilder()
+                .WithExpireAfter(new TestExpiryCalculator<int, int>((k, v) => Duration.FromMinutes(10)))
+                .WithEvents()
+                .Build();
+
+            AssertWeightEvictionWithEvents(cache);
+            cache.Policy.ExpireAfter.HasValue.Should().BeTrue();
+            cache.Policy.ExpireAfterWrite.HasValue.Should().BeFalse();
+            cache.Policy.ExpireAfterAccess.HasValue.Should().BeFalse();
+            ((ITimePolicy)cache).TimeToLive.Should().Be(TimeSpan.Zero);
+        }
+
+        [Fact]
+        public void WithWeightedEntriesRejectsNullWeightCalculator()
         {
             Action configure = () => new ConcurrentLfuBuilder<int, int>().WithWeightedEntries(null);
 
@@ -74,7 +136,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
         }
 
         [Fact]
-        public void BuildWithWeigherAndAtomicWrapperRejectsIncompatibleValueType()
+        public void BuildWithAtomicGetOrAddRejectsIncompatibleWeightCalculator()
         {
             var builder = new ConcurrentLfuBuilder<int, int>()
                 .WithWeightedEntries(new TestWeightCalculator<int, int>((k, v) => v))
@@ -85,7 +147,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
         }
 
         [Fact]
-        public void BuildWithWeigherAndScopedWrapperRejectsIncompatibleValueType()
+        public void BuildAsScopedCacheRejectsIncompatibleWeightCalculator()
         {
             var builder = new ConcurrentLfuBuilder<int, Disposable>()
                 .WithWeightedEntries(new TestWeightCalculator<int, Disposable>((k, v) => 1))
@@ -647,6 +709,44 @@ namespace BitFaster.Caching.UnitTests.Lfu
                 .Build();
 
             lru.Should().BeAssignableTo<IScopedAsyncCache<int, Disposable>>();
+        }
+
+        private static ConcurrentLfuBuilder<int, int> CreateWeightedBuilder()
+        {
+            return new ConcurrentLfuBuilder<int, int>()
+                .WithCapacity(10)
+                .WithScheduler(new ForegroundScheduler())
+                .WithWeightedEntries(new TestWeightCalculator<int, int>((key, value) => value));
+        }
+
+        private static void AssertWeightEvictionWithoutEvents(ICache<int, int> cache)
+        {
+            cache.Events.HasValue.Should().BeFalse();
+            cache.Policy.Eviction.HasValue.Should().BeTrue();
+            cache.Policy.WeightBoundedEviction.HasValue.Should().BeFalse();
+
+            AssertEvictsWhenOverWeightBudget(cache);
+        }
+
+        private static void AssertWeightEvictionWithEvents(ICache<int, int> cache)
+        {
+            cache.Events.HasValue.Should().BeTrue();
+            cache.Policy.Eviction.HasValue.Should().BeFalse();
+            cache.Policy.WeightBoundedEviction.HasValue.Should().BeTrue();
+
+            var removed = new List<ItemRemovedEventArgs<int, int>>();
+            cache.Events.Value.ItemRemoved += (sender, args) => removed.Add(args);
+
+            AssertEvictsWhenOverWeightBudget(cache);
+            removed.Should().ContainSingle().Which.Reason.Should().Be(ItemRemovedReason.Evicted);
+        }
+
+        private static void AssertEvictsWhenOverWeightBudget(ICache<int, int> cache)
+        {
+            cache.AddOrUpdate(1, 6);
+            cache.AddOrUpdate(2, 6);
+
+            cache.Count.Should().Be(1);
         }
     }
 }
