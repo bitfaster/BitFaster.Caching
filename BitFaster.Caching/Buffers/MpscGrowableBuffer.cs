@@ -25,8 +25,8 @@ using BitFaster.Caching.Counters;
 namespace BitFaster.Caching.Buffers
 {
     /// <summary>
-    /// A multi-producer, single-consumer queue that grows to a bounded capacity
-    /// by linking progressively larger arrays without copying queued items.
+    /// A multi-producer, single-consumer buffer that grows to a bounded capacity
+    /// by linking progressively larger arrays without copying buffered items.
     /// </summary>
     /// <remarks>
     /// Multiple threads may add items and read Count concurrently. Taking, draining
@@ -51,7 +51,7 @@ namespace BitFaster.Caching.Buffers
         private long consumerMask;
 
         /// <summary>
-        /// Initializes a queue with initial and maximum capacities rounded up to powers of two.
+        /// Initializes a buffer with initial and maximum capacities rounded up to powers of two.
         /// </summary>
         /// <param name="initialCapacity">The initial capacity, between 2 and 2^30.</param>
         /// <param name="maxCapacity">The maximum capacity, between 4 and 2^30, whose rounded value must not be less than the rounded initial capacity.</param>
@@ -76,12 +76,12 @@ namespace BitFaster.Caching.Buffers
         }
 
         /// <summary>
-        /// Gets the maximum number of items the queue can hold.
+        /// Gets the maximum number of items the buffer can hold.
         /// </summary>
         public int Capacity => (int)(this.maxQueueCapacity >> 1);
 
         /// <summary>
-        /// Gets a snapshot of the number of reserved items in the queue.
+        /// Gets a snapshot of the number of reserved items in the buffer.
         /// </summary>
         /// <remarks>
         /// The result may include items that producers have not yet published.
@@ -108,7 +108,7 @@ namespace BitFaster.Caching.Buffers
         }
 
         /// <summary>
-        /// Tries to add an item, growing the queue if necessary.
+        /// Tries to add an item, growing the buffer if necessary.
         /// </summary>
         /// <param name="item">The non-null item to add.</param>
         /// <returns>Success, Full, or Contended if another producer won the reservation or is resizing.</returns>
@@ -329,7 +329,7 @@ namespace BitFaster.Caching.Buffers
 #endif
 
         /// <summary>
-        /// Removes all items from the queue.
+        /// Removes all items from the buffer.
         /// </summary>
         /// <remarks>Must be called by the single consumer.</remarks>
         public void Clear()
