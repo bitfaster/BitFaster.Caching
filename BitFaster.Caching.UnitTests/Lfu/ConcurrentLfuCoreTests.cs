@@ -213,7 +213,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
             return new ConcurrentLfuBuilder<K, V>()
                 .WithCapacity(capacity)
                 .WithScheduler(new NullScheduler())
-                .WithWeightCalculator(new TestWeightCalculator<K, V>((k, v) => 1))
+                .WithWeightedEntries(new TestWeightCalculator<K, V>((k, v) => 1))
                 .WithEvents()
                 .Build();
         }
@@ -347,7 +347,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
             var cache = new ConcurrentLfuBuilder<int, int>()
                 .WithCapacity(10)
                 .WithScheduler(new ForegroundScheduler())
-                .WithWeightCalculator(new TestWeightCalculator<int, int>((k, v) => v))
+                .WithWeightedEntries(new TestWeightCalculator<int, int>((k, v) => v))
                 .WithEvents()
                 .Build();
 
@@ -371,7 +371,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
                 new ConcurrentLfuBuilder<int, int>()
                     .WithCapacity(10)
                     .WithScheduler(new TestScheduler())
-                    .WithWeightCalculator(new TestWeightCalculator<int, int>((k, v) => v))
+                    .WithWeightedEntries(new TestWeightCalculator<int, int>((k, v) => v))
                     .WithEvents()
                     .Build();
 
@@ -945,7 +945,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
                     .WithConcurrencyLevel(1)
                     .WithCapacity(capacity)
                     .WithScheduler(new ForegroundScheduler())
-                    .WithWeightCalculator(new TestWeightCalculator<int, V>(calculateWeight))
+                    .WithWeightedEntries(new TestWeightCalculator<int, V>(calculateWeight))
                     .WithEvents()
                     .Build();
         }
@@ -1004,7 +1004,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
                 .WithCapacity(10)
                 .WithScheduler(new ForegroundScheduler())
                 .WithKeyComparer(StringComparer.OrdinalIgnoreCase)
-                .WithWeightCalculator(new TestWeightCalculator<string, int>((k, v) => v))
+                .WithWeightedEntries(new TestWeightCalculator<string, int>((k, v) => v))
                 .WithEvents()
                 .Build();
         }
@@ -1018,7 +1018,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
             return new ConcurrentLfuBuilder<K, V>()
                 .WithCapacity(capacity)
                 .WithScheduler(new NullScheduler())
-                .WithWeightCalculator(new TestWeightCalculator<K, V>((k, v) => 1))
+                .WithWeightedEntries(new TestWeightCalculator<K, V>((k, v) => 1))
                 .WithExpireAfterWrite(TimeSpan.FromMinutes(10))
                 .WithEvents()
                 .Build();
@@ -1167,7 +1167,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
                 new ConcurrentLfuBuilder<int, int>()
                     .WithCapacity(100)
                     .WithScheduler(new NullScheduler())
-                    .WithWeightCalculator(new TestWeightCalculator<int, int>((k, v) => v))
+                    .WithWeightedEntries(new TestWeightCalculator<int, int>((k, v) => v))
                     .WithExpireAfter(expiryCalculator)
                     .WithEvents()
                     .Build();
@@ -1576,7 +1576,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
                 new ConcurrentLfuBuilder<int, int>()
                     .WithCapacity(100)
                     .WithScheduler(new NullScheduler())
-                    .WithWeightCalculator(new TestWeightCalculator<int, int>((k, v) => v))
+                    .WithWeightedEntries(new TestWeightCalculator<int, int>((k, v) => v))
                     .WithEvents()
                     .Build();
             cache.AddOrUpdate(1, 20);

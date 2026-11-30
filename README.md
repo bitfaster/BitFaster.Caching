@@ -52,7 +52,7 @@ var value = lfu.GetOrAdd("key", (key) => new SomeItem(key));
 
 ### Weight-based eviction
 
-LFU caches are entry-bounded by default: `WithCapacity` limits the number of entries. Use `WithWeightCalculator` to build a weight-bounded cache whose capacity limits their total weight instead:
+LFU caches are entry-bounded by default: `WithCapacity` limits the number of entries. Use `WithWeightedEntries` to build a weight-bounded cache whose capacity limits their total weight instead:
 
 ```csharp
 using BitFaster.Caching;
@@ -60,7 +60,7 @@ using BitFaster.Caching.Lfu;
 
 var cache = new ConcurrentLfuBuilder<string, byte[]>()
     .WithCapacity(1_000_000)
-    .WithWeightCalculator(new ByteArrayWeightCalculator())
+    .WithWeightedEntries(new ByteArrayWeightCalculator())
     .Build();
 
 sealed class ByteArrayWeightCalculator : IWeightCalculator<string, byte[]>
@@ -71,4 +71,4 @@ sealed class ByteArrayWeightCalculator : IWeightCalculator<string, byte[]>
 
 The calculator must be thread-safe and return non-negative weights. Weights are calculated on creation and replacement, not when a value is mutated in place. Entries heavier than the budget are not retained. Zero-weight entries are exempt from capacity eviction, so `Count` can exceed `Capacity`. As with entry-bounded eviction, the budget is enforced asynchronously.
 
-`WithWeightCalculator` composes with `WithEvents`, `WithExpireAfterWrite`, `WithExpireAfterAccess`, and `WithExpireAfter`. Scoped and atomic value wrappers are not supported.
+`WithWeightedEntries` composes with `WithEvents`, `WithExpireAfterWrite`, `WithExpireAfterAccess`, and `WithExpireAfter`. Scoped and atomic value wrappers are not supported.

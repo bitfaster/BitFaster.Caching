@@ -52,26 +52,16 @@ namespace BitFaster.Caching.Lfu
         /// Bound the cache by total weight instead of item count. Weights are calculated on creation
         /// and replacement, and must be non-negative. Zero-weight entries do not consume capacity.
         /// </summary>
-        /// <param name="weightCalculator">The thread-safe calculator that determines each entry's weight.</param>
+        /// <param name="weigher">The thread-safe calculator that determines each entry's weight.</param>
         /// <returns>A ConcurrentLfuBuilder.</returns>
         /// <remarks>
         /// With this option, WithCapacity specifies the maximum total weight. Entries heavier than
         /// the capacity are not retained. Scoped and atomic value wrappers are not supported.
         /// </remarks>
-        public ConcurrentLfuBuilder<K, V> WithWeightCalculator(IWeightCalculator<K, V> weightCalculator)
-        {
-            this.info.SetWeightCalculator(weightCalculator);
-            return this;
-        }
-
-        /// <summary>
-        /// Alias for <see cref="WithWeightCalculator"/> that preserves the original builder name.
-        /// </summary>
-        /// <param name="weigher">The thread-safe calculator that determines each entry's weight.</param>
-        /// <returns>A ConcurrentLfuBuilder.</returns>
         public ConcurrentLfuBuilder<K, V> WithWeightedEntries(IWeightCalculator<K, V> weigher)
         {
-            return WithWeightCalculator(weigher ?? throw new ArgumentNullException(nameof(weigher)));
+            this.info.SetWeightCalculator(weigher ?? throw new ArgumentNullException(nameof(weigher)));
+            return this;
         }
 
         ///<inheritdoc/>

@@ -120,7 +120,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
             var builder = new ConcurrentLfuBuilder<int, int>()
                 .WithCapacity(100)
                 .WithScheduler(scheduler)
-                .WithWeightCalculator(new TestWeightCalculator<int, int>((k, v) => v))
+                .WithWeightedEntries(new TestWeightCalculator<int, int>((k, v) => v))
                 .WithEvents();
 
             if (withExpiry)
@@ -648,7 +648,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
                     .WithCapacity(capacity)
                     .WithConcurrencyLevel(threads)
                     .WithScheduler(scheduler)
-                    .WithWeightCalculator(new TestWeightCalculator<int, int>(calculateWeight))
+                    .WithWeightedEntries(new TestWeightCalculator<int, int>(calculateWeight))
                     .WithEvents()
                     .Build();
             return lfu;
