@@ -341,23 +341,8 @@ namespace BitFaster.Caching.Buffers
         /// <remarks>Must be called by the single consumer.</remarks>
         public void Clear()
         {
-            var spinner = new SpinWait();
-            while (true)
+            while (TryTake(out _) != BufferStatus.Empty)
             {
-                var status = TryTake(out _);
-                if (status == BufferStatus.Empty)
-                {
-                    return;
-                }
-
-                if (status == BufferStatus.Contended)
-                {
-                    spinner.SpinOnce();
-                }
-                else
-                {
-                    spinner.Reset();
-                }
             }
         }
 
