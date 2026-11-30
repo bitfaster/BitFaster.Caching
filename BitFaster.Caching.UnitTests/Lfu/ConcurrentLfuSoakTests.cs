@@ -125,13 +125,13 @@ namespace BitFaster.Caching.UnitTests.Lfu
 
             if (withExpiry)
             {
-                var cache = (WeightBoundedConcurrentLfu<int, int, WeightBoundedTimeOrderNode<int, int>, WeightBoundedExpireAfterPolicy<int, int, EventPolicy<int, int>>>)
+                var cache = (WeightedConcurrentLfu<int, int, WeightBoundedTimeOrderNode<int, int>, WeightBoundedExpireAfterPolicy<int, int, EventPolicy<int, int>>>)
                     builder.WithExpireAfterWrite(TimeSpan.FromMinutes(10)).Build();
                 await VerifyConcurrentWeightAccountingAsync(cache.Core, scheduler);
             }
             else
             {
-                var cache = (WeightBoundedConcurrentLfu<int, int, WeightBoundedAccessOrderNode<int, int>, WeightBoundedAccessOrderPolicy<int, int, EventPolicy<int, int>>>)builder.Build();
+                var cache = (WeightedConcurrentLfu<int, int, WeightBoundedAccessOrderNode<int, int>, WeightBoundedAccessOrderPolicy<int, int, EventPolicy<int, int>>>)builder.Build();
                 await VerifyConcurrentWeightAccountingAsync(cache.Core, scheduler);
             }
         }
@@ -640,10 +640,10 @@ namespace BitFaster.Caching.UnitTests.Lfu
             return new ConcurrentLfu<string, string>(1, 9, scheduler, StringComparer.Ordinal);
         }
 
-        private static WeightBoundedConcurrentLfu<int, int, WeightBoundedAccessOrderNode<int, int>, WeightBoundedAccessOrderPolicy<int, int, EventPolicy<int, int>>> CreateWeightBoundedCacheWithBackgroundScheduler(int capacity, Func<int, int, int> calculateWeight)
+        private static WeightedConcurrentLfu<int, int, WeightBoundedAccessOrderNode<int, int>, WeightBoundedAccessOrderPolicy<int, int, EventPolicy<int, int>>> CreateWeightBoundedCacheWithBackgroundScheduler(int capacity, Func<int, int, int> calculateWeight)
         {
             var scheduler = new BackgroundThreadScheduler();
-            var lfu = (WeightBoundedConcurrentLfu<int, int, WeightBoundedAccessOrderNode<int, int>, WeightBoundedAccessOrderPolicy<int, int, EventPolicy<int, int>>>)
+            var lfu = (WeightedConcurrentLfu<int, int, WeightBoundedAccessOrderNode<int, int>, WeightBoundedAccessOrderPolicy<int, int, EventPolicy<int, int>>>)
                 new ConcurrentLfuBuilder<int, int>()
                     .WithCapacity(capacity)
                     .WithConcurrencyLevel(threads)
@@ -682,7 +682,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
             RunIntegrityCheck(lfu, this.output);
         }
 
-        private async Task RunIntegrityCheckAsync(WeightBoundedConcurrentLfu<int, int, WeightBoundedAccessOrderNode<int, int>, WeightBoundedAccessOrderPolicy<int, int, EventPolicy<int, int>>> lfu, int iteration)
+        private async Task RunIntegrityCheckAsync(WeightedConcurrentLfu<int, int, WeightBoundedAccessOrderNode<int, int>, WeightBoundedAccessOrderPolicy<int, int, EventPolicy<int, int>>> lfu, int iteration)
         {
             Log(lfu, iteration, "before");
             if (lfu.Scheduler is BackgroundThreadScheduler s)
@@ -710,7 +710,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
 #endif
         }
 
-        private void Log<K>(WeightBoundedConcurrentLfu<K, int, WeightBoundedAccessOrderNode<K, int>, WeightBoundedAccessOrderPolicy<K, int, EventPolicy<K, int>>> lfu, int iteration, string stage)
+        private void Log<K>(WeightedConcurrentLfu<K, int, WeightBoundedAccessOrderNode<K, int>, WeightBoundedAccessOrderPolicy<K, int, EventPolicy<K, int>>> lfu, int iteration, string stage)
         {
             this.output.WriteLine($"{stage} iteration {iteration} keys={string.Join(" ", lfu.Keys)}");
 #if DEBUG

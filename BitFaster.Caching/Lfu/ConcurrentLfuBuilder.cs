@@ -130,9 +130,9 @@ namespace BitFaster.Caching.Lfu
                     info.ConcurrencyLevel, info.Capacity, info.Scheduler, info.KeyComparer, new WeightBoundedAccessOrderPolicy<K, V, NoEventPolicy<K, V>>(weightCalculator)),
                 (true, false) => new FastConcurrentLfu<K, V, WeightBoundedTimeOrderNode<K, V>, WeightBoundedExpireAfterPolicy<K, V, NoEventPolicy<K, V>>>(
                     info.ConcurrencyLevel, info.Capacity, info.Scheduler, info.KeyComparer, new WeightBoundedExpireAfterPolicy<K, V, NoEventPolicy<K, V>>(weightCalculator, expiryCalculator!)),
-                (false, true) => new WeightBoundedConcurrentLfu<K, V, WeightBoundedAccessOrderNode<K, V>, WeightBoundedAccessOrderPolicy<K, V, EventPolicy<K, V>>>(
+                (false, true) => new WeightedConcurrentLfu<K, V, WeightBoundedAccessOrderNode<K, V>, WeightBoundedAccessOrderPolicy<K, V, EventPolicy<K, V>>>(
                     info.ConcurrencyLevel, info.Capacity, info.Scheduler, info.KeyComparer, new WeightBoundedAccessOrderPolicy<K, V, EventPolicy<K, V>>(weightCalculator)),
-                (true, true) => new WeightBoundedConcurrentLfu<K, V, WeightBoundedTimeOrderNode<K, V>, WeightBoundedExpireAfterPolicy<K, V, EventPolicy<K, V>>>(
+                (true, true) => new WeightedConcurrentLfu<K, V, WeightBoundedTimeOrderNode<K, V>, WeightBoundedExpireAfterPolicy<K, V, EventPolicy<K, V>>>(
                     info.ConcurrencyLevel, info.Capacity, info.Scheduler, info.KeyComparer, new WeightBoundedExpireAfterPolicy<K, V, EventPolicy<K, V>>(weightCalculator, expiryCalculator!)),
             };
         }

@@ -156,26 +156,26 @@ namespace BitFaster.Caching.UnitTests.Lfu
         }
 
         [Fact]
-        public void DetermineWindowWeightAdjustmentWaitsForCompleteSample()
+        public void DetermineWeightedAdjustmentWaitsForCompleteSample()
         {
-            var partition = LfuCapacityPartition.CreateWeightBounded(100);
+            var partition = new LfuCapacityPartition(100, weighted: true);
             var metrics = new TestMetrics { Hits = 99 };
 
-            partition.DetermineWindowWeightAdjustment(metrics, 100).Should().Be(0);
+            partition.DetermineWeightedAdjustment(metrics, 100).Should().Be(0);
             metrics.Hits++;
-            partition.DetermineWindowWeightAdjustment(metrics, 100).Should().BeGreaterThan(0);
-            partition.DetermineWindowWeightAdjustment(metrics, 100).Should().Be(0);
+            partition.DetermineWeightedAdjustment(metrics, 100).Should().BeGreaterThan(0);
+            partition.DetermineWeightedAdjustment(metrics, 100).Should().Be(0);
         }
 
         [Fact]
-        public void DetermineWindowWeightAdjustmentWorseHitRateReversesDirection()
+        public void DetermineWeightedAdjustmentWorseHitRateReversesDirection()
         {
-            var partition = LfuCapacityPartition.CreateWeightBounded(100);
+            var partition = new LfuCapacityPartition(100, weighted: true);
             var metrics = new TestMetrics { Hits = 100 };
 
-            partition.DetermineWindowWeightAdjustment(metrics, 100).Should().BeGreaterThan(0);
+            partition.DetermineWeightedAdjustment(metrics, 100).Should().BeGreaterThan(0);
             metrics.Misses = 100;
-            partition.DetermineWindowWeightAdjustment(metrics, 100).Should().BeLessThan(0);
+            partition.DetermineWeightedAdjustment(metrics, 100).Should().BeLessThan(0);
         }
 
         [Theory]
@@ -184,7 +184,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
         [InlineData(int.MaxValue)]
         public void ResizeWindowClampsTransfersAndPreservesTotalCapacity(int capacity)
         {
-            var partition = LfuCapacityPartition.CreateWeightBounded(capacity);
+            var partition = new LfuCapacityPartition(capacity, weighted: true);
             int initialProbation = partition.Probation;
 
             partition.ResizeWindow(int.MaxValue);

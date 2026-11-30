@@ -22,7 +22,7 @@ namespace BitFaster.Caching.Lfu
         private long protectedWeight;
 
         internal WeightBoundedEvictionPolicy(int capacity)
-            : base(LfuCapacityPartition.CreateWeightBounded(capacity))
+            : base(new LfuCapacityPartition(capacity, weighted: true))
         {
         }
 
@@ -161,7 +161,7 @@ namespace BitFaster.Caching.Lfu
 
         internal void OptimizePartitioning(ICacheMetrics metrics, int sampleThreshold)
         {
-            int adjustment = this.Capacity.DetermineWindowWeightAdjustment(metrics, sampleThreshold);
+            int adjustment = this.Capacity.DetermineWeightedAdjustment(metrics, sampleThreshold);
             if (adjustment > 0)
             {
                 IncreaseWindow(adjustment);

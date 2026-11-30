@@ -410,8 +410,8 @@ namespace BitFaster.Caching.Lfu
 
                         if (!requiresWrite)
                         {
-                            // The node is already tracked. With no weight change to account for,
-                            // dropping this write can affect ordering or hit count but cannot orphan the node.
+                            // For non-weighted it's ok for this to be lossy, since the node is already tracked
+                            // and we will just lose ordering/hit count, but not orphan the node.
                             this.writeBuffer.TryAdd(node);
                             TryScheduleDrain();
                         }
@@ -429,7 +429,8 @@ namespace BitFaster.Caching.Lfu
             }
             finally
             {
-                // A weight-bounded policy must not lose a write that changes the total weight.
+                // Weighted policy may require a write to update the total weight of the cache.
+                // If the value was updated, but the weight did not change, then no write is required.
                 if (requiresWrite)
                 {
                     AfterWrite(node);

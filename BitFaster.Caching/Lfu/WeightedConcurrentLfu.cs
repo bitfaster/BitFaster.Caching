@@ -8,14 +8,14 @@ using BitFaster.Caching.Scheduler;
 
 namespace BitFaster.Caching.Lfu
 {
-    internal sealed class WeightBoundedConcurrentLfu<K, V, N, P> : ICacheExt<K, V>, IAsyncCacheExt<K, V>, IWeightBoundedPolicy, ITimePolicy, IDiscreteTimePolicy
+    internal sealed class WeightedConcurrentLfu<K, V, N, P> : ICacheExt<K, V>, IAsyncCacheExt<K, V>, IWeightBoundedPolicy, ITimePolicy, IDiscreteTimePolicy
         where K : notnull
         where N : LfuNode<K, V>
         where P : struct, INodePolicy<K, V, N, EventPolicy<K, V>>, INodeWeight<N>
     {
         private ConcurrentLfuCore<K, V, N, P, EventPolicy<K, V>> core;
 
-        internal WeightBoundedConcurrentLfu(int concurrencyLevel, int capacity, IScheduler scheduler, IEqualityComparer<K> comparer, P nodePolicy)
+        internal WeightedConcurrentLfu(int concurrencyLevel, int capacity, IScheduler scheduler, IEqualityComparer<K> comparer, P nodePolicy)
         {
             EventPolicy<K, V> eventPolicy = default;
             eventPolicy.SetEventSource(this);
@@ -220,9 +220,9 @@ namespace BitFaster.Caching.Lfu
 
         private sealed class Proxy : ICacheEvents<K, V>
         {
-            private readonly WeightBoundedConcurrentLfu<K, V, N, P> lfu;
+            private readonly WeightedConcurrentLfu<K, V, N, P> lfu;
 
-            internal Proxy(WeightBoundedConcurrentLfu<K, V, N, P> lfu)
+            internal Proxy(WeightedConcurrentLfu<K, V, N, P> lfu)
             {
                 this.lfu = lfu;
             }
