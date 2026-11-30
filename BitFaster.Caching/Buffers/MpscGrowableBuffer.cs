@@ -39,7 +39,6 @@ namespace BitFaster.Caching.Buffers
         private static readonly object Jump = new();
 
         private readonly long maxQueueCapacity;
-        private readonly Func<int, object?[]>? bufferFactory;
 
         // Mutable padded counters must not be readonly.
         private PaddedLong producerIndex;
@@ -58,11 +57,6 @@ namespace BitFaster.Caching.Buffers
         /// <param name="maxCapacity">The maximum capacity, between 4 and 2^30, whose rounded value must not be less than the rounded initial capacity.</param>
         /// <exception cref="ArgumentOutOfRangeException">A capacity is outside its supported range.</exception>
         public MpscGrowableBuffer(int initialCapacity, int maxCapacity)
-            : this(initialCapacity, maxCapacity, null)
-        {
-        }
-
-        internal MpscGrowableBuffer(int initialCapacity, int maxCapacity, Func<int, object?[]>? bufferFactory)
         {
             if (initialCapacity < 2 || initialCapacity > MaximumCapacity)
                 Throw.ArgOutOfRange(nameof(initialCapacity));
@@ -76,8 +70,7 @@ namespace BitFaster.Caching.Buffers
                 Throw.ArgOutOfRange(nameof(maxCapacity));
 
             this.maxQueueCapacity = (long)maxCapacity << 1;
-            this.bufferFactory = bufferFactory;
-            this.producerBuffer = this.consumerBuffer = AllocateBuffer(initialCapacity + 1);
+            this.producerBuffer = this.consumerBuffer = new object?[initialCapacity + 1];
             this.producerMask = this.consumerMask = (initialCapacity - 1L) << 1;
             this.producerLimit.value = this.producerMask;
         }
@@ -189,7 +182,7 @@ namespace BitFaster.Caching.Buffers
             object?[] newBuffer;
             try
             {
-                newBuffer = AllocateBuffer(newLength);
+                newBuffer = new object?[newLength];
             }
             catch
             {
@@ -344,11 +337,6 @@ namespace BitFaster.Caching.Buffers
             while (TryTake(out _) != BufferStatus.Empty)
             {
             }
-        }
-
-        private object?[] AllocateBuffer(int length)
-        {
-            return this.bufferFactory is null ? new object?[length] : this.bufferFactory(length);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]

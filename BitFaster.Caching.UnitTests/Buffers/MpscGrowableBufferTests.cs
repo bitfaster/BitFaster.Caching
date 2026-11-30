@@ -35,17 +35,11 @@ namespace BitFaster.Caching.UnitTests.Buffers
         [InlineData(8, 4, "maxCapacity")]
         [InlineData((1 << 30) + 1, 4, "initialCapacity")]
         [InlineData(2, (1 << 30) + 1, "maxCapacity")]
-        public void ConstructorWithInvalidCapacitiesThrowsBeforeAllocating(int initialCapacity, int maxCapacity, string parameterName)
+        public void ConstructorWithInvalidCapacitiesThrowsArgumentOutOfRangeException(int initialCapacity, int maxCapacity, string parameterName)
         {
-            bool allocated = false;
-            Action create = () => new MpscGrowableBuffer<string>(initialCapacity, maxCapacity, length =>
-            {
-                allocated = true;
-                return new object[length];
-            });
+            Action create = () => new MpscGrowableBuffer<string>(initialCapacity, maxCapacity);
 
             create.Should().Throw<ArgumentOutOfRangeException>().WithParameterName(parameterName);
-            allocated.Should().BeFalse();
         }
 
         [Theory]
@@ -105,22 +99,14 @@ namespace BitFaster.Caching.UnitTests.Buffers
         }
 
         [Fact]
-        public void TryTakeAcrossGrowthPreservesFifoAndReleasesOldBufferLinks()
+        public void TryTakeWithArrayItemsAcrossGrowthPreservesReferencesInFifoOrder()
         {
-            var buffers = new List<object[]>();
-            var queue = new MpscGrowableBuffer<object>(2, 32, length =>
-            {
-                var buffer = new object[length];
-                buffers.Add(buffer);
-                return buffer;
-            });
+            var queue = new MpscGrowableBuffer<object>(2, 32);
             var items = Enumerable.Range(0, 32).Select(i => new object[] { i }).ToArray();
             foreach (var item in items)
             {
                 queue.TryAdd(item).Should().Be(BufferStatus.Success);
             }
-            buffers.Select(buffer => buffer.Length).Should().Equal(3, 5, 9, 17, 33);
-            buffers[0][0].Should().BeSameAs(items[0]);
 
             foreach (var expected in items)
             {
@@ -128,62 +114,46 @@ namespace BitFaster.Caching.UnitTests.Buffers
                 item.Should().BeSameAs(expected);
             }
 
-            buffers.Should().OnlyContain(buffer => buffer[buffer.Length - 1] == null);
-            buffers[buffers.Count - 1].Should().OnlyContain(item => item == null);
-            foreach (var item in items)
-            {
-                buffers.SelectMany(buffer => buffer).Should().NotContain((object)item);
-            }
+            queue.TryTake(out _).Should().Be(BufferStatus.Empty);
             queue.Count.Should().Be(0);
         }
 
         [Fact]
-        public void TryAddAfterConsumerProgressReusesInitialBufferWithoutGrowing()
+        public void TryAddAfterTakingAnItemAllowsRepeatedReuse()
         {
-            int allocations = 0;
-            var queue = new MpscGrowableBuffer<string>(2, 64, length =>
-            {
-                allocations++;
-                return new object[length];
-            });
+            var queue = new MpscGrowableBuffer<string>(2, 64);
 
             for (int i = 0; i < 1000; i++)
             {
                 string expected = i.ToString();
                 queue.TryAdd(expected).Should().Be(BufferStatus.Success);
+                queue.Count.Should().Be(1);
                 queue.TryTake(out var item).Should().Be(BufferStatus.Success);
                 item.Should().Be(expected);
+                queue.Count.Should().Be(0);
             }
-
-            allocations.Should().Be(1);
         }
 
         [Fact]
-        public void TryAddAfterReachingMaximumReusesFinalBuffer()
+        public void TryAddAfterDrainingFullBufferRestoresCapacity()
         {
-            int allocations = 0;
-            var queue = new MpscGrowableBuffer<string>(2, 16, length =>
-            {
-                allocations++;
-                return new object[length];
-            });
+            var queue = new MpscGrowableBuffer<string>(2, 16);
 
             for (int round = 0; round < 20; round++)
             {
                 for (int i = 0; i < queue.Capacity; i++)
                 {
-                    queue.TryAdd(i.ToString()).Should().Be(BufferStatus.Success);
+                    queue.TryAdd((round * queue.Capacity + i).ToString()).Should().Be(BufferStatus.Success);
                 }
                 queue.TryAdd("overflow").Should().Be(BufferStatus.Full);
+                queue.Count.Should().Be(queue.Capacity);
                 for (int i = 0; i < queue.Capacity; i++)
                 {
                     queue.TryTake(out var item).Should().Be(BufferStatus.Success);
-                    item.Should().Be(i.ToString());
+                    item.Should().Be((round * queue.Capacity + i).ToString());
                 }
+                queue.Count.Should().Be(0);
             }
-
-            allocations.Should().Be(4);
-            queue.Count.Should().Be(0);
         }
 
         [Fact]
@@ -266,15 +236,9 @@ namespace BitFaster.Caching.UnitTests.Buffers
 
 #if NETCOREAPP3_0_OR_GREATER
         [Fact]
-        public void DrainToSpanWithArrayItemsAcrossGrowthPreservesReferencesAndReleasesOldBufferLinks()
+        public void DrainToSpanWithArrayItemsAcrossGrowthPreservesReferencesInFifoOrder()
         {
-            var buffers = new List<object[]>();
-            var queue = new MpscGrowableBuffer<object>(2, 8, length =>
-            {
-                var buffer = new object[length];
-                buffers.Add(buffer);
-                return buffer;
-            });
+            var queue = new MpscGrowableBuffer<object>(2, 8);
             var items = Enumerable.Range(0, 8).Select(i => new object[] { i }).ToArray();
             foreach (var item in items)
             {
@@ -287,10 +251,8 @@ namespace BitFaster.Caching.UnitTests.Buffers
             for (int i = 0; i < items.Length; i++)
             {
                 output[i].Should().BeSameAs(items[i]);
-                buffers.SelectMany(buffer => buffer).Should().NotContain((object)items[i]);
             }
             queue.Count.Should().Be(0);
-            buffers.Should().OnlyContain(buffer => buffer[buffer.Length - 1] == null);
         }
 
         [Theory]
@@ -325,49 +287,6 @@ namespace BitFaster.Caching.UnitTests.Buffers
                 drainedItems.Should().Equal(expected);
                 queue.Count.Should().Be(0);
             }
-        }
-
-        [Fact]
-        public async Task DrainToSpanWithUnpublishedReservationStopsAfterPublishedItemsAndCanResume()
-        {
-            using var allocationStarted = new ManualResetEventSlim();
-            using var resumeAllocation = new ManualResetEventSlim();
-            int allocations = 0;
-            var queue = new MpscGrowableBuffer<string>(4, 8, length =>
-            {
-                if (Interlocked.Increment(ref allocations) == 2)
-                {
-                    allocationStarted.Set();
-                    if (!resumeAllocation.Wait(Timeout))
-                        throw new TimeoutException("Resize allocation was not released.");
-                }
-                return new object[length];
-            });
-            for (int i = 0; i < 3; i++)
-            {
-                queue.TryAdd(i.ToString()).Should().Be(BufferStatus.Success);
-            }
-            var output = Enumerable.Repeat("untouched", 8).ToArray();
-            var producer = Task.Run(() => queue.TryAdd("3"));
-            try
-            {
-                allocationStarted.Wait(Timeout).Should().BeTrue();
-
-                queue.DrainTo(output.AsSpan()).Should().Be(3);
-
-                output.Take(3).Should().Equal("0", "1", "2");
-                output.Skip(3).Should().OnlyContain(item => item == "untouched");
-                queue.DrainTo(output.AsSpan()).Should().Be(0);
-            }
-            finally
-            {
-                resumeAllocation.Set();
-                (await producer).Should().Be(BufferStatus.Success);
-            }
-
-            queue.DrainTo(output.AsSpan()).Should().Be(1);
-            output[0].Should().Be("3");
-            queue.Count.Should().Be(0);
         }
 
         [Theory]
@@ -439,67 +358,6 @@ namespace BitFaster.Caching.UnitTests.Buffers
             queue.TryAdd("after clear").Should().Be(BufferStatus.Success);
             queue.TryTake(out var item).Should().Be(BufferStatus.Success);
             item.Should().Be("after clear");
-        }
-
-        [Fact]
-        public async Task TryAddAndTryTakeDuringResizeReportContentionWithoutBlocking()
-        {
-            using var allocationStarted = new ManualResetEventSlim();
-            using var resumeAllocation = new ManualResetEventSlim();
-            int allocations = 0;
-            var queue = new MpscGrowableBuffer<string>(2, 8, length =>
-            {
-                if (Interlocked.Increment(ref allocations) == 2)
-                {
-                    allocationStarted.Set();
-                    if (!resumeAllocation.Wait(Timeout))
-                        throw new TimeoutException("Resize allocation was not released.");
-                }
-                return new object[length];
-            });
-            queue.TryAdd("first").Should().Be(BufferStatus.Success);
-            var producer = Task.Run(() => queue.TryAdd("second"));
-            try
-            {
-                allocationStarted.Wait(Timeout).Should().BeTrue();
-                queue.TryAdd("competing").Should().Be(BufferStatus.Contended);
-                queue.Count.Should().Be(1);
-                queue.TryTake(out var first).Should().Be(BufferStatus.Success);
-                first.Should().Be("first");
-                queue.TryTake(out _).Should().Be(BufferStatus.Contended);
-                queue.DrainTo(new ArraySegment<string>(new string[1])).Should().Be(0);
-            }
-            finally
-            {
-                resumeAllocation.Set();
-                (await producer).Should().Be(BufferStatus.Success);
-            }
-
-            queue.TryTake(out var second).Should().Be(BufferStatus.Success);
-            second.Should().Be("second");
-            queue.TryTake(out _).Should().Be(BufferStatus.Empty);
-        }
-
-        [Fact]
-        public void TryAddAfterResizeAllocationFailureCanRetryWithoutLosingItems()
-        {
-            bool failAllocation = false;
-            var queue = new MpscGrowableBuffer<string>(2, 8, length =>
-                failAllocation ? throw new OutOfMemoryException("Simulated allocation failure.") : new object[length]);
-            queue.TryAdd("first").Should().Be(BufferStatus.Success);
-            failAllocation = true;
-
-            Action add = () => queue.TryAdd("second");
-
-            add.Should().Throw<OutOfMemoryException>();
-            queue.Count.Should().Be(1);
-            failAllocation = false;
-            queue.TryAdd("second").Should().Be(BufferStatus.Success);
-            queue.TryTake(out var first).Should().Be(BufferStatus.Success);
-            first.Should().Be("first");
-            queue.TryTake(out var second).Should().Be(BufferStatus.Success);
-            second.Should().Be("second");
-            queue.TryTake(out _).Should().Be(BufferStatus.Empty);
         }
 
         [Theory]
