@@ -256,15 +256,164 @@ namespace BitFaster.Caching.UnitTests.Buffers
 
 #if NETCOREAPP3_0_OR_GREATER
         [Fact]
-        public void DrainToSpanAcrossGrowthPreservesOrder()
+        public void DrainToSpanWithArrayItemsAcrossGrowthPreservesReferencesAndReleasesOldBufferLinks()
         {
-            var queue = CreateFullQueue();
-            var output = new string[8];
+            var buffers = new List<object[]>();
+            var queue = new MpscGrowableBuffer<object>(2, 8, length =>
+            {
+                var buffer = new object[length];
+                buffers.Add(buffer);
+                return buffer;
+            });
+            var items = Enumerable.Range(0, 8).Select(i => new object[] { i }).ToArray();
+            foreach (var item in items)
+            {
+                queue.TryAdd(item).Should().Be(BufferStatus.Success);
+            }
+            var output = new object[items.Length];
 
-            queue.DrainTo(output.AsSpan()).Should().Be(8);
+            queue.DrainTo(output.AsSpan()).Should().Be(items.Length);
 
-            output.Should().Equal(Enumerable.Range(0, 8).Select(i => i.ToString()));
+            for (int i = 0; i < items.Length; i++)
+            {
+                output[i].Should().BeSameAs(items[i]);
+                buffers.SelectMany(buffer => buffer).Should().NotContain((object)items[i]);
+            }
             queue.Count.Should().Be(0);
+            buffers.Should().OnlyContain(buffer => buffer[buffer.Length - 1] == null);
+        }
+
+        [Theory]
+        [InlineData(1)]
+        [InlineData(3)]
+        [InlineData(8)]
+        [InlineData(12)]
+        public void DrainToSpanAcrossWrapAndGrowthPreservesFifo(int batchSize)
+        {
+            var queue = new MpscGrowableBuffer<string>(2, 8);
+            var output = new string[batchSize];
+            queue.TryAdd("advance the starting offset").Should().Be(BufferStatus.Success);
+            queue.TryTake(out _).Should().Be(BufferStatus.Success);
+
+            for (int round = 0; round < 3; round++)
+            {
+                var expected = Enumerable.Range(round * queue.Capacity, queue.Capacity)
+                    .Select(i => i.ToString()).ToArray();
+                foreach (var item in expected)
+                {
+                    queue.TryAdd(item).Should().Be(BufferStatus.Success);
+                }
+
+                var drainedItems = new List<string>();
+                while (drainedItems.Count < expected.Length)
+                {
+                    int drained = queue.DrainTo(output.AsSpan());
+                    drained.Should().Be(Math.Min(batchSize, expected.Length - drainedItems.Count));
+                    drainedItems.AddRange(output.Take(drained));
+                }
+
+                drainedItems.Should().Equal(expected);
+                queue.Count.Should().Be(0);
+            }
+        }
+
+        [Fact]
+        public async Task DrainToSpanWithUnpublishedReservationStopsAfterPublishedItemsAndCanResume()
+        {
+            using var allocationStarted = new ManualResetEventSlim();
+            using var resumeAllocation = new ManualResetEventSlim();
+            int allocations = 0;
+            var queue = new MpscGrowableBuffer<string>(4, 8, length =>
+            {
+                if (Interlocked.Increment(ref allocations) == 2)
+                {
+                    allocationStarted.Set();
+                    if (!resumeAllocation.Wait(Timeout))
+                        throw new TimeoutException("Resize allocation was not released.");
+                }
+                return new object[length];
+            });
+            for (int i = 0; i < 3; i++)
+            {
+                queue.TryAdd(i.ToString()).Should().Be(BufferStatus.Success);
+            }
+            var output = Enumerable.Repeat("untouched", 8).ToArray();
+            var producer = Task.Run(() => queue.TryAdd("3"));
+            try
+            {
+                allocationStarted.Wait(Timeout).Should().BeTrue();
+
+                queue.DrainTo(output.AsSpan()).Should().Be(3);
+
+                output.Take(3).Should().Equal("0", "1", "2");
+                output.Skip(3).Should().OnlyContain(item => item == "untouched");
+                queue.DrainTo(output.AsSpan()).Should().Be(0);
+            }
+            finally
+            {
+                resumeAllocation.Set();
+                (await producer).Should().Be(BufferStatus.Success);
+            }
+
+            queue.DrainTo(output.AsSpan()).Should().Be(1);
+            output[0].Should().Be("3");
+            queue.Count.Should().Be(0);
+        }
+
+        [Theory]
+        [InlineData(1, 2, 1)]
+        [InlineData(4, 2, 17)]
+        [InlineData(4, 64, 128)]
+        public async Task DrainToSpanWithConcurrentProducersPreservesEveryItemInProducerOrder(int producers, int initialCapacity, int batchSize)
+        {
+            const int itemsPerProducer = 2000;
+            var queue = new MpscGrowableBuffer<Message>(initialCapacity, 64);
+            var next = new int[producers];
+
+            await RunProducersAndConsumer(producers + 1, (worker, token) =>
+            {
+                var spinner = new SpinWait();
+                if (worker == producers)
+                {
+                    var output = new Message[batchSize];
+                    int taken = 0;
+                    while (taken < producers * itemsPerProducer)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        int drained = queue.DrainTo(output.AsSpan());
+                        for (int i = 0; i < drained; i++)
+                        {
+                            var item = output[i];
+                            Assert.Equal(next[item.Producer]++, item.Sequence);
+                        }
+                        taken += drained;
+
+                        if (drained == 0)
+                            spinner.SpinOnce();
+                        else
+                            spinner.Reset();
+                    }
+                }
+                else
+                {
+                    for (int i = 0; i < itemsPerProducer; i++)
+                    {
+                        var item = new Message(worker, i);
+                        while (true)
+                        {
+                            token.ThrowIfCancellationRequested();
+                            if (queue.TryAdd(item) == BufferStatus.Success)
+                                break;
+                            spinner.SpinOnce();
+                        }
+                        spinner.Reset();
+                    }
+                }
+            });
+
+            next.Should().OnlyContain(count => count == itemsPerProducer);
+            queue.Count.Should().Be(0);
+            queue.TryTake(out _).Should().Be(BufferStatus.Empty);
         }
 #endif
 

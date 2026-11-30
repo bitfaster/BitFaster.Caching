@@ -233,10 +233,7 @@ namespace BitFaster.Caching.Buffers
 
             if (ReferenceEquals(value, Jump))
             {
-                var nextBuffer = (object?[])Volatile.Read(ref buffer[buffer.Length - 1])!;
-                Volatile.Write(ref buffer[buffer.Length - 1], null);
-                this.consumerBuffer = buffer = nextBuffer;
-                this.consumerMask = (nextBuffer.Length - 2L) << 1;
+                buffer = MoveToNextBuffer();
                 offset = GetOffset(index, this.consumerMask);
                 value = Volatile.Read(ref buffer[offset]);
                 Debug.Assert(value != null);
@@ -246,6 +243,17 @@ namespace BitFaster.Caching.Buffers
             Volatile.Write(ref this.consumerIndex.value, index + 2);
             item = (T)value!;
             return BufferStatus.Success;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private object?[] MoveToNextBuffer()
+        {
+            var buffer = this.consumerBuffer;
+            var nextBuffer = (object?[])Volatile.Read(ref buffer[buffer.Length - 1])!;
+            Volatile.Write(ref buffer[buffer.Length - 1], null);
+            this.consumerBuffer = nextBuffer;
+            this.consumerMask = (nextBuffer.Length - 2L) << 1;
+            return nextBuffer;
         }
 
         /// <summary>
@@ -277,11 +285,51 @@ namespace BitFaster.Caching.Buffers
         /// <remarks>Must be called by the single consumer. Stops at an unpublished reservation.</remarks>
         public int DrainTo(Span<T> output)
         {
+            long index = this.consumerIndex.value;
+            object jump = Jump;
             int count = 0;
-            while (count < output.Length && TryTake(out var item) == BufferStatus.Success)
+
+            while (count < output.Length)
             {
-                output[count++] = item!;
+                var buffer = this.consumerBuffer.AsSpan();
+                // Equal-length contiguous slices let the JIT eliminate both inner-loop bounds checks.
+                int offset = GetOffset(index, this.consumerMask);
+                int length = Math.Min(buffer.Length - 1 - offset, output.Length - count);
+                var source = buffer.Slice(offset, length);
+                var destination = output.Slice(count, length);
+                int drained = 0;
+
+                for (; drained < source.Length; drained++)
+                {
+                    ref object? slot = ref source[drained];
+                    object? value = Volatile.Read(ref slot);
+                    if (value is null)
+                    {
+                        return count + drained;
+                    }
+
+                    if (ReferenceEquals(value, jump))
+                    {
+                        break;
+                    }
+
+                    Volatile.Write(ref slot, null);
+                    index += 2;
+                    Volatile.Write(ref this.consumerIndex.value, index);
+
+                    // The link slot is excluded and Jump was checked, so only T values remain.
+                    Debug.Assert(value is T);
+                    destination[drained] = Unsafe.As<T>(value);
+                }
+
+                count += drained;
+                if (drained < source.Length)
+                {
+                    // Jump interrupted the slice; follow the link without consuming an item.
+                    MoveToNextBuffer();
+                }
             }
+
             return count;
         }
 #endif
