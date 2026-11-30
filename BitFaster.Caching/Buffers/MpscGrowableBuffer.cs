@@ -1,5 +1,6 @@
 ﻿// Adapted from Caffeine's MpscGrowableArrayQueue, derived from JCTools 2.0
-// by Nitsan Wakart. Modified for C#, BitFaster padding and BufferStatus semantics.
+// by Nitsan Wakart and contributors. Modified for C#, BitFaster padding
+// and BufferStatus semantics.
 // https://github.com/ben-manes/caffeine/blob/212864f9a45a6521653dc16165d1c0d016d10e04/caffeine/src/main/java/com/github/benmanes/caffeine/cache/MpscGrowableArrayQueue.java
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
