@@ -200,10 +200,10 @@ namespace BitFaster.Caching.Buffers
             }
 
             var localBuffer = buffer.AsSpanOrArray();
-
             int outCount = 0;
 
-            do
+            // Bound the loop by the destination length so the JIT can elide output bounds checks.
+            for (; outCount < Length(output) && head != tail; outCount++)
             {
                 int index = head & mask;
 
@@ -216,10 +216,9 @@ namespace BitFaster.Caching.Buffers
                 }
 
                 localBuffer[index] = null;
-                Write(output, outCount++, item);
+                Write(output, outCount, item);
                 head++;
             }
-            while (head != tail && outCount < Length(output));
 
             this.headAndTail.Head = head;
 

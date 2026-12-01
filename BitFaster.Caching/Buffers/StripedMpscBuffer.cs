@@ -1,6 +1,8 @@
 ﻿using System;
 using System.Diagnostics;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Threading;
 
 namespace BitFaster.Caching.Buffers
 {
@@ -15,7 +17,9 @@ namespace BitFaster.Caching.Buffers
     {
         const int MaxAttempts = 3;
 
-        private readonly MpscBoundedBuffer<T>[] buffers;
+        private readonly int maxStripeCount;
+        private MpscBoundedBuffer<T>[] buffers;
+        private int buffersBusy;
 
         /// <summary>
         /// Initializes a new instance of the StripedMpscBuffer class with the specified stripe count and buffer size.
@@ -24,6 +28,7 @@ namespace BitFaster.Caching.Buffers
         /// <param name="bufferSize">The buffer size.</param>
         public StripedMpscBuffer(int stripeCount, int bufferSize)
         {
+            maxStripeCount = stripeCount;
             buffers = new MpscBoundedBuffer<T>[stripeCount];
 
             for (var i = 0; i < stripeCount; i++)
@@ -33,14 +38,50 @@ namespace BitFaster.Caching.Buffers
         }
 
         /// <summary>
-        /// Gets the number of items contained in the buffer.
+        /// Initializes a buffer that doubles its stripe count under contention, up to the specified maximum.
+        /// Stripe counts are rounded up to powers of two.
         /// </summary>
-        public int Count => buffers.Sum(b => b.Count);
+        /// <param name="initialStripeCount">The initial stripe count, between 1 and 2^30.</param>
+        /// <param name="maxStripeCount">The maximum stripe count, whose rounded value must not be less than the rounded initial count.</param>
+        /// <param name="bufferSize">The size of each stripe.</param>
+        /// <exception cref="ArgumentOutOfRangeException">A stripe count is outside its supported range.</exception>
+        public StripedMpscBuffer(int initialStripeCount, int maxStripeCount, int bufferSize)
+            : this(ValidateStripeCounts(initialStripeCount, maxStripeCount), bufferSize)
+        {
+            this.maxStripeCount = BitOps.CeilingPowerOfTwo(maxStripeCount);
+        }
+
+        private static int ValidateStripeCounts(int initialStripeCount, int maxStripeCount)
+        {
+            if (initialStripeCount < 1 || initialStripeCount > 1 << 30)
+                Throw.ArgOutOfRange(nameof(initialStripeCount));
+
+            if (maxStripeCount < 1 || maxStripeCount > 1 << 30)
+                Throw.ArgOutOfRange(nameof(maxStripeCount));
+
+            initialStripeCount = BitOps.CeilingPowerOfTwo(initialStripeCount);
+            if (initialStripeCount > BitOps.CeilingPowerOfTwo(maxStripeCount))
+                Throw.ArgOutOfRange(nameof(maxStripeCount));
+
+            return initialStripeCount;
+        }
 
         /// <summary>
-        /// The bounded capacity.
+        /// Gets the number of items contained in the buffer.
         /// </summary>
-        public int Capacity => buffers.Length * buffers[0].Capacity;
+        public int Count => Volatile.Read(ref buffers).Sum(b => b.Count);
+
+        /// <summary>
+        /// Gets the current capacity, which increases as stripes are added.
+        /// </summary>
+        public int Capacity
+        {
+            get
+            {
+                var buffers = Volatile.Read(ref this.buffers);
+                return buffers.Length * buffers[0].Capacity;
+            }
+        }
 
         /// <summary>
         /// Drains the buffer into the specified array.
@@ -69,18 +110,29 @@ namespace BitFaster.Caching.Buffers
         public int DrainTo(Span<T> outputBuffer)
 #endif
         {
+            var buffers = Volatile.Read(ref this.buffers);
             var count = 0;
 
             for (var i = 0; i < buffers.Length; i++)
             {
+#if NETSTANDARD2_0
                 if (count == outputBuffer.Length)
                 {
                     break;
                 }
 
                 var segment = outputBuffer.Slice(count, outputBuffer.Length - count);
-
                 count += buffers[i].DrainTo(segment);
+#else
+                if (outputBuffer.IsEmpty)
+                {
+                    break;
+                }
+
+                var drained = buffers[i].DrainTo(outputBuffer);
+                outputBuffer = outputBuffer.Slice(drained);
+                count += drained;
+#endif
             }
 
             return count;
@@ -94,29 +146,85 @@ namespace BitFaster.Caching.Buffers
         /// <remarks>
         /// Thread safe.
         /// </remarks>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public BufferStatus TryAdd(T item)
         {
             var z = BitOps.Mix64((ulong)Environment.CurrentManagedThreadId);
+            var buffers = Volatile.Read(ref this.buffers);
+            var result = buffers[(uint)z & (uint)(buffers.Length - 1)].TryAdd(item);
+
+            return result == BufferStatus.Success ? result : TryAddSlow(item, buffers, z, result);
+        }
+
+        private BufferStatus TryAddSlow(T item, MpscBoundedBuffer<T>[] buffers, ulong z, BufferStatus result)
+        {
             var inc = (int)(z >> 32) | 1;
             var h = (int)z;
-
             var mask = buffers.Length - 1;
+            var collide = result == BufferStatus.Contended;
 
-            var result = BufferStatus.Empty;
-
-            for (var i = 0; i < MaxAttempts; i++)
+            for (var i = 1; i < MaxAttempts; i++)
             {
-                result = buffers[h & mask].TryAdd(item);
+                h += inc;
+                result = buffers[(uint)h & (uint)mask].TryAdd(item);
 
                 if (result == BufferStatus.Success)
                 {
-                    break;
+                    return result;
                 }
 
-                h += inc;
+                if (result == BufferStatus.Contended)
+                {
+                    if (collide)
+                    {
+                        TryGrow(buffers);
+                    }
+
+                    collide = true;
+                    buffers = Volatile.Read(ref this.buffers);
+                    mask = buffers.Length - 1;
+                }
+                else
+                {
+                    collide = false;
+                }
             }
 
             return result;
+        }
+
+        private void TryGrow(MpscBoundedBuffer<T>[] buffers)
+        {
+            if (buffers.Length >= maxStripeCount ||
+                buffers != Volatile.Read(ref this.buffers) ||
+                Volatile.Read(ref buffersBusy) != 0 ||
+                Interlocked.CompareExchange(ref buffersBusy, 1, 0) != 0)
+            {
+                return;
+            }
+
+            try
+            {
+                if (buffers != this.buffers)
+                {
+                    return;
+                }
+
+                var expanded = new MpscBoundedBuffer<T>[buffers.Length << 1];
+                Array.Copy(buffers, expanded, buffers.Length);
+                var bufferSize = buffers[0].Capacity;
+                for (var i = buffers.Length; i < expanded.Length; i++)
+                {
+                    expanded[i] = new MpscBoundedBuffer<T>(bufferSize);
+                }
+
+                // Retain every existing stripe so producers can finish using an older snapshot.
+                Volatile.Write(ref this.buffers, expanded);
+            }
+            finally
+            {
+                Volatile.Write(ref buffersBusy, 0);
+            }
         }
 
         /// <summary>
@@ -127,6 +235,7 @@ namespace BitFaster.Caching.Buffers
         /// </remarks>
         public void Clear()
         {
+            var buffers = Volatile.Read(ref this.buffers);
             for (var i = 0; i < buffers.Length; i++)
             {
                 buffers[i].Clear();
