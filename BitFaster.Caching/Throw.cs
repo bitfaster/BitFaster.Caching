@@ -59,6 +59,7 @@ namespace BitFaster.Caching
                 case ExceptionArgument.capacity: return nameof(ExceptionArgument.capacity);
                 case ExceptionArgument.node: return nameof(ExceptionArgument.node);
                 case ExceptionArgument.expiry: return nameof(ExceptionArgument.expiry);
+                case ExceptionArgument.item: return nameof(ExceptionArgument.item);
                 default:
                     Debug.Fail("The ExceptionArgument value is not defined.");
                     return string.Empty;
@@ -74,5 +75,6 @@ namespace BitFaster.Caching
         capacity,
         node,
         expiry,
+        item,
     }
 }
