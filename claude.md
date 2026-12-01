@@ -20,3 +20,4 @@ BitFaster.Caching provides high performance, thread-safe in-memory caching primi
 - Include both the condition and the outcome in the name: the relevant input or state being exercised and the expected behavior, so readers don’t need to open the test to understand it.
 - Prefer readable, declarative names over short or numbered names; longer is fine if it improves intent and future maintenance.
 - Name test variables to match intent (for example, `emptyString`, `badData`, `nonInitializedPerson`) and keep assertions and messages aligned with the requirement being tested.
+- Avoid creating `[Theory]` test cases with branches controlled by a flag argument. Instead create individual tests with meaningful names.
