@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Linq;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using BitFaster.Caching.Buffers;
@@ -30,9 +31,20 @@ namespace BitFaster.Caching.UnitTests.Buffers
         }
 
         [Theory]
-        [InlineData(3, 5, 64)]
-        [InlineData(7, 5, 128)]
-        public void ConstructorWithNonPowerOfTwoStripeCountsRoundsUpInitialCapacity(int initialStripeCount, int maxStripeCount, int expectedCapacity)
+        [InlineData(1, 5, 1)]
+        [InlineData(3, 5, 4)]
+        [InlineData(7, 5, 8)]
+        public void ConstructorWithNonPowerOfTwoStripeCountsAllocatesRoundedInitialStripeCount(int initialStripeCount, int maxStripeCount, int expectedStripeCount)
+        {
+            var growable = new StripedMpscBuffer<string>(initialStripeCount, maxStripeCount, bufferSize);
+
+            GetAllocatedStripeCount(growable).Should().Be(expectedStripeCount);
+        }
+
+        [Theory]
+        [InlineData(1, 5, 16, 128)]
+        [InlineData(3, 5, 17, 256)]
+        public void CapacityWithGrowableStripesReturnsRoundedMaximumCapacity(int initialStripeCount, int maxStripeCount, int bufferSize, int expectedCapacity)
         {
             var growable = new StripedMpscBuffer<string>(initialStripeCount, maxStripeCount, bufferSize);
 
@@ -48,7 +60,7 @@ namespace BitFaster.Caching.UnitTests.Buffers
 
             growable.TryAdd("overflow").Should().Be(BufferStatus.Full);
 
-            growable.Capacity.Should().Be(2);
+            GetAllocatedStripeCount(growable).Should().Be(1);
             growable.Count.Should().Be(2);
         }
 
@@ -130,10 +142,12 @@ namespace BitFaster.Caching.UnitTests.Buffers
             Array.Sort(expected, StringComparer.Ordinal);
             received.Should().Equal(expected);
             growable.Count.Should().Be(0);
-            growable.Capacity.Should().BeInRange(bufferSize, BitOps.CeilingPowerOfTwo(maxStripeCount) * bufferSize);
+            var allocatedStripeCount = GetAllocatedStripeCount(growable);
+            allocatedStripeCount.Should().BeInRange(1, BitOps.CeilingPowerOfTwo(maxStripeCount));
+            growable.Capacity.Should().Be(BitOps.CeilingPowerOfTwo(maxStripeCount) * bufferSize);
             if (Environment.ProcessorCount > 1)
             {
-                growable.Capacity.Should().BeGreaterThan(bufferSize);
+                allocatedStripeCount.Should().BeGreaterThan(1);
             }
         }
 
@@ -282,6 +296,12 @@ namespace BitFaster.Caching.UnitTests.Buffers
 
             var array = new string[bufferSize * stripeCount];
             buffer.DrainTo(array).Should().Be(0);
+        }
+
+        private static int GetAllocatedStripeCount(StripedMpscBuffer<string> buffer)
+        {
+            var field = typeof(StripedMpscBuffer<string>).GetField("buffers", BindingFlags.NonPublic | BindingFlags.Instance);
+            return ((Array)field.GetValue(buffer)).Length;
         }
     }
 }

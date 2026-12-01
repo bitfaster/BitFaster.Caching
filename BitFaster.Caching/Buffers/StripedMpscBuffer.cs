@@ -72,14 +72,14 @@ namespace BitFaster.Caching.Buffers
         public int Count => Volatile.Read(ref buffers).Sum(b => b.Count);
 
         /// <summary>
-        /// Gets the current capacity, which increases as stripes are added.
+        /// Gets the maximum capacity, including stripes that have not yet been allocated.
         /// </summary>
         public int Capacity
         {
             get
             {
                 var buffers = Volatile.Read(ref this.buffers);
-                return buffers.Length * buffers[0].Capacity;
+                return maxStripeCount * buffers[0].Capacity;
             }
         }
 
