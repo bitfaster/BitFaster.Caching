@@ -39,8 +39,22 @@ namespace BitFaster.Caching.UnitTests.Buffers
             var growable = new StripedMpscBuffer<string>(1, maxStripeCount, bufferSize);
             var expected = Enumerable.Range(0, producers * itemsPerProducer).Select(i => i.ToString()).ToArray();
             var received = new string[expected.Length];
+            var buffersField = typeof(StripedMpscBuffer<string>).GetField("buffers", BindingFlags.NonPublic | BindingFlags.Instance);
+            var growMethod = typeof(StripedMpscBuffer<string>).GetMethod("TryGrow", BindingFlags.NonPublic | BindingFlags.Instance);
+
+            for (var producer = 0; producer < producers; producer++)
+            {
+                growable.TryAdd(expected[producer * itemsPerProducer]).Should().Be(BufferStatus.Success);
+            }
+
             using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            using var start = new Barrier(producers + 1);
+            // Resize with queued items while every worker is parked, rather than relying on CAS collisions.
+            using var start = new Barrier(producers + 1, _ =>
+            {
+                growMethod.Invoke(growable, new[] { buffersField.GetValue(growable) });
+                ((Array)buffersField.GetValue(growable)).Length.Should().Be(2);
+                growable.Count.Should().Be(producers);
+            });
 
             var tasks = Enumerable.Range(0, producers + 1).Select(worker => Task.Factory.StartNew(() =>
             {
@@ -67,7 +81,7 @@ namespace BitFaster.Caching.UnitTests.Buffers
                     else
                     {
                         var offset = (worker - 1) * itemsPerProducer;
-                        for (var i = offset; i < offset + itemsPerProducer; i++)
+                        for (var i = offset + 1; i < offset + itemsPerProducer; i++)
                         {
                             while (growable.TryAdd(expected[i]) != BufferStatus.Success)
                             {
@@ -91,14 +105,9 @@ namespace BitFaster.Caching.UnitTests.Buffers
             Array.Sort(expected, StringComparer.Ordinal);
             received.Should().Equal(expected);
             growable.Count.Should().Be(0);
-            var field = typeof(StripedMpscBuffer<string>).GetField("buffers", BindingFlags.NonPublic | BindingFlags.Instance);
-            var allocatedStripeCount = ((Array)field.GetValue(growable)).Length;
-            allocatedStripeCount.Should().BeInRange(1, maxStripeCount);
+            var allocatedStripeCount = ((Array)buffersField.GetValue(growable)).Length;
+            allocatedStripeCount.Should().BeInRange(2, maxStripeCount);
             growable.Capacity.Should().Be(maxStripeCount * bufferSize);
-            if (Environment.ProcessorCount > 1)
-            {
-                allocatedStripeCount.Should().BeGreaterThan(1);
-            }
         }
     }
 }

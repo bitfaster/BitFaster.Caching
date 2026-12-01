@@ -77,6 +77,23 @@ namespace BitFaster.Caching.UnitTests.Buffers
             growable.Count.Should().Be(4);
         }
 
+        [Fact]
+        public void DrainToAfterGrowingReadsItemsAddedThroughOriginalStripeSnapshot()
+        {
+            var growable = new StripedMpscBuffer<string>(1, 8, 2);
+            var originalBuffers = GetBuffers(growable);
+            growable.TryAdd("before growth").Should().Be(BufferStatus.Success);
+
+            typeof(StripedMpscBuffer<string>).GetMethod("TryGrow", BindingFlags.NonPublic | BindingFlags.Instance)
+                .Invoke(growable, new object[] { originalBuffers });
+            GetAllocatedStripeCount(growable).Should().Be(2);
+            originalBuffers[0].TryAdd("after growth").Should().Be(BufferStatus.Success);
+
+            var output = new string[2];
+            growable.DrainTo(output).Should().Be(2);
+            output.Should().Equal("before growth", "after growth");
+        }
+
 #if NETCOREAPP3_0_OR_GREATER
         [Theory]
         [InlineData(0)]
@@ -226,8 +243,13 @@ namespace BitFaster.Caching.UnitTests.Buffers
 
         private static int GetAllocatedStripeCount(StripedMpscBuffer<string> buffer)
         {
+            return GetBuffers(buffer).Length;
+        }
+
+        private static MpscBoundedBuffer<string>[] GetBuffers(StripedMpscBuffer<string> buffer)
+        {
             var field = typeof(StripedMpscBuffer<string>).GetField("buffers", BindingFlags.NonPublic | BindingFlags.Instance);
-            return ((Array)field.GetValue(buffer)).Length;
+            return (MpscBoundedBuffer<string>[])field.GetValue(buffer);
         }
     }
 }
