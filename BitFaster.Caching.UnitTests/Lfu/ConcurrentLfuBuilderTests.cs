@@ -13,9 +13,9 @@ namespace BitFaster.Caching.UnitTests.Lfu
         [Fact]
         public void BuildWithWeightedEntriesEvictsWhenTotalWeightExceedsCapacity()
         {
-            var cache = CreateWeightedBuilder().Build();
+            var cache = CreateWeightBoundedBuilder().Build();
 
-            AssertWeightEvictionWithoutEvents(cache);
+            AssertWeightBoundedEvictionWithoutEvents(cache);
             cache.Policy.ExpireAfterWrite.HasValue.Should().BeFalse();
             cache.Policy.ExpireAfterAccess.HasValue.Should().BeFalse();
             cache.Policy.ExpireAfter.HasValue.Should().BeFalse();
@@ -25,11 +25,11 @@ namespace BitFaster.Caching.UnitTests.Lfu
         [Fact]
         public void BuildWithWeightedEntriesAndEventsRaisesItemRemovedOnWeightEviction()
         {
-            var cache = CreateWeightedBuilder()
+            var cache = CreateWeightBoundedBuilder()
                 .WithEvents()
                 .Build();
 
-            AssertWeightEvictionWithEvents(cache);
+            AssertWeightBoundedEvictionWithEvents(cache);
             cache.Policy.ExpireAfterWrite.HasValue.Should().BeFalse();
             cache.Policy.ExpireAfterAccess.HasValue.Should().BeFalse();
             cache.Policy.ExpireAfter.HasValue.Should().BeFalse();
@@ -40,11 +40,11 @@ namespace BitFaster.Caching.UnitTests.Lfu
         public void BuildWithWeightedEntriesExposesExpireAfterWritePolicy()
         {
             var timeToLive = TimeSpan.FromMinutes(10);
-            var cache = CreateWeightedBuilder()
+            var cache = CreateWeightBoundedBuilder()
                 .WithExpireAfterWrite(timeToLive)
                 .Build();
 
-            AssertWeightEvictionWithoutEvents(cache);
+            AssertWeightBoundedEvictionWithoutEvents(cache);
             cache.Policy.ExpireAfterWrite.HasValue.Should().BeTrue();
             cache.Policy.ExpireAfterAccess.HasValue.Should().BeFalse();
             cache.Policy.ExpireAfter.HasValue.Should().BeFalse();
@@ -55,12 +55,12 @@ namespace BitFaster.Caching.UnitTests.Lfu
         public void BuildWithWeightedEntriesAndEventsExposesExpireAfterWritePolicy()
         {
             var timeToLive = TimeSpan.FromMinutes(10);
-            var cache = CreateWeightedBuilder()
+            var cache = CreateWeightBoundedBuilder()
                 .WithExpireAfterWrite(timeToLive)
                 .WithEvents()
                 .Build();
 
-            AssertWeightEvictionWithEvents(cache);
+            AssertWeightBoundedEvictionWithEvents(cache);
             cache.Policy.ExpireAfterWrite.HasValue.Should().BeTrue();
             cache.Policy.ExpireAfterAccess.HasValue.Should().BeFalse();
             cache.Policy.ExpireAfter.HasValue.Should().BeFalse();
@@ -71,11 +71,11 @@ namespace BitFaster.Caching.UnitTests.Lfu
         public void BuildWithWeightedEntriesExposesExpireAfterAccessPolicy()
         {
             var timeToLive = TimeSpan.FromMinutes(10);
-            var cache = CreateWeightedBuilder()
+            var cache = CreateWeightBoundedBuilder()
                 .WithExpireAfterAccess(timeToLive)
                 .Build();
 
-            AssertWeightEvictionWithoutEvents(cache);
+            AssertWeightBoundedEvictionWithoutEvents(cache);
             cache.Policy.ExpireAfterAccess.HasValue.Should().BeTrue();
             cache.Policy.ExpireAfterWrite.HasValue.Should().BeFalse();
             cache.Policy.ExpireAfter.HasValue.Should().BeFalse();
@@ -86,12 +86,12 @@ namespace BitFaster.Caching.UnitTests.Lfu
         public void BuildWithWeightedEntriesAndEventsExposesExpireAfterAccessPolicy()
         {
             var timeToLive = TimeSpan.FromMinutes(10);
-            var cache = CreateWeightedBuilder()
+            var cache = CreateWeightBoundedBuilder()
                 .WithExpireAfterAccess(timeToLive)
                 .WithEvents()
                 .Build();
 
-            AssertWeightEvictionWithEvents(cache);
+            AssertWeightBoundedEvictionWithEvents(cache);
             cache.Policy.ExpireAfterAccess.HasValue.Should().BeTrue();
             cache.Policy.ExpireAfterWrite.HasValue.Should().BeFalse();
             cache.Policy.ExpireAfter.HasValue.Should().BeFalse();
@@ -101,11 +101,11 @@ namespace BitFaster.Caching.UnitTests.Lfu
         [Fact]
         public void BuildWithWeightedEntriesExposesCustomExpiryPolicy()
         {
-            var cache = CreateWeightedBuilder()
+            var cache = CreateWeightBoundedBuilder()
                 .WithExpireAfter(new TestExpiryCalculator<int, int>((k, v) => Duration.FromMinutes(10)))
                 .Build();
 
-            AssertWeightEvictionWithoutEvents(cache);
+            AssertWeightBoundedEvictionWithoutEvents(cache);
             cache.Policy.ExpireAfter.HasValue.Should().BeTrue();
             cache.Policy.ExpireAfterWrite.HasValue.Should().BeFalse();
             cache.Policy.ExpireAfterAccess.HasValue.Should().BeFalse();
@@ -115,12 +115,12 @@ namespace BitFaster.Caching.UnitTests.Lfu
         [Fact]
         public void BuildWithWeightedEntriesAndEventsExposesCustomExpiryPolicy()
         {
-            var cache = CreateWeightedBuilder()
+            var cache = CreateWeightBoundedBuilder()
                 .WithExpireAfter(new TestExpiryCalculator<int, int>((k, v) => Duration.FromMinutes(10)))
                 .WithEvents()
                 .Build();
 
-            AssertWeightEvictionWithEvents(cache);
+            AssertWeightBoundedEvictionWithEvents(cache);
             cache.Policy.ExpireAfter.HasValue.Should().BeTrue();
             cache.Policy.ExpireAfterWrite.HasValue.Should().BeFalse();
             cache.Policy.ExpireAfterAccess.HasValue.Should().BeFalse();
@@ -128,11 +128,23 @@ namespace BitFaster.Caching.UnitTests.Lfu
         }
 
         [Fact]
-        public void WithWeightedEntriesRejectsNullWeightCalculator()
+        public void WithWeightedEntriesUsingOriginalNamedArgumentEnforcesWeightBudget()
         {
-            Action configure = () => new ConcurrentLfuBuilder<int, int>().WithWeightedEntries(null);
+            var cache = new ConcurrentLfuBuilder<int, int>()
+                .WithCapacity(10)
+                .WithScheduler(new ForegroundScheduler())
+                .WithWeightedEntries(weigher: new TestWeightCalculator<int, int>((key, value) => value))
+                .Build();
 
-            configure.Should().Throw<ArgumentNullException>();
+            AssertEvictsWhenOverWeightBudget(cache);
+        }
+
+        [Fact]
+        public void WithWeightedEntriesRejectsNullWithOriginalParameterName()
+        {
+            Action configure = () => new ConcurrentLfuBuilder<int, int>().WithWeightedEntries(weigher: null);
+
+            configure.Should().Throw<ArgumentNullException>().WithParameterName("weigher");
         }
 
         [Fact]
@@ -711,7 +723,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
             lru.Should().BeAssignableTo<IScopedAsyncCache<int, Disposable>>();
         }
 
-        private static ConcurrentLfuBuilder<int, int> CreateWeightedBuilder()
+        private static ConcurrentLfuBuilder<int, int> CreateWeightBoundedBuilder()
         {
             return new ConcurrentLfuBuilder<int, int>()
                 .WithCapacity(10)
@@ -719,7 +731,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
                 .WithWeightedEntries(new TestWeightCalculator<int, int>((key, value) => value));
         }
 
-        private static void AssertWeightEvictionWithoutEvents(ICache<int, int> cache)
+        private static void AssertWeightBoundedEvictionWithoutEvents(ICache<int, int> cache)
         {
             cache.Events.HasValue.Should().BeFalse();
             cache.Policy.Eviction.HasValue.Should().BeTrue();
@@ -728,7 +740,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
             AssertEvictsWhenOverWeightBudget(cache);
         }
 
-        private static void AssertWeightEvictionWithEvents(ICache<int, int> cache)
+        private static void AssertWeightBoundedEvictionWithEvents(ICache<int, int> cache)
         {
             cache.Events.HasValue.Should().BeTrue();
             cache.Policy.Eviction.HasValue.Should().BeFalse();

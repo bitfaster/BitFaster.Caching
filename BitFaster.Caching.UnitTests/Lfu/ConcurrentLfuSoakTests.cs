@@ -29,9 +29,9 @@ namespace BitFaster.Caching.UnitTests.Lfu
 
         [Theory]
         [Repeat(soakIterations)]
-        public async Task WhenWeightedConcurrentGetCacheEndsInConsistentState(int iteration)
+        public async Task ConcurrentGetOrAddPreservesWeightBoundedCacheIntegrity(int iteration)
         {
-            var lfu = CreateWeightedWithBackground(9, (k, v) => 1);
+            var lfu = CreateWeightBoundedCacheWithBackgroundScheduler(9, (k, v) => 1);
 
             await Threaded.Run(threads, () =>
             {
@@ -41,7 +41,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
                 }
             });
 
-            await RunWeightedIntegrityCheckAsync(lfu, iteration);
+            await RunIntegrityCheckAsync(lfu, iteration);
         }
 
         [Theory]
@@ -67,14 +67,14 @@ namespace BitFaster.Caching.UnitTests.Lfu
                 }
             }
 
-            var cache = CreateWeightedWithBackground(capacity, (k, v) => v);
+            var cache = CreateWeightBoundedCacheWithBackgroundScheduler(capacity, (k, v) => v);
 
             var eviction = cache.Core.policy.eviction;
             int evictionsWithProtectedEntries = 0;
 
             cache.Events.Value.ItemRemoved += (sender, args) =>
             {
-                if (args.Reason == ItemRemovedReason.Evicted && eviction.ProtectedWeightedSize > 0)
+                if (args.Reason == ItemRemovedReason.Evicted && eviction.ProtectedWeight > 0)
                 {
                     Interlocked.Increment(ref evictionsWithProtectedEntries);
                 }
@@ -91,7 +91,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
                 cache.GetOrAdd(key, warmupFactory);
             }
             cache.DoMaintenance();
-            eviction.ProtectedWeightedSize.Should().BeGreaterThan(0);
+            eviction.ProtectedWeight.Should().BeGreaterThan(0);
 
             await Threaded.Run(threads, thread =>
             {
@@ -105,7 +105,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
                 }
             });
 
-            await RunWeightedIntegrityCheckAsync(cache, iteration);
+            await RunIntegrityCheckAsync(cache, iteration);
 
             this.output.WriteLine($"iteration {iteration}, evictions with protected entries={evictionsWithProtectedEntries}");
             evictionsWithProtectedEntries.Should().BeGreaterThan(0);
@@ -114,7 +114,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
         [Theory]
         [InlineData(false)]
         [InlineData(true)]
-        public async Task ConcurrentWeightedUpdatesRemovalsAndTrimsPreserveAccounting(bool withExpiry)
+        public async Task ConcurrentUpdatesRemovalsAndTrimsPreserveWeightAccounting(bool withExpiry)
         {
             var scheduler = new BackgroundThreadScheduler();
             var builder = new ConcurrentLfuBuilder<int, int>()
@@ -125,18 +125,18 @@ namespace BitFaster.Caching.UnitTests.Lfu
 
             if (withExpiry)
             {
-                var cache = (WeightedConcurrentLfu<int, int, WeightedTimeOrderNode<int, int>, WeightedExpireAfterPolicy<int, int, EventPolicy<int, int>>>)
+                var cache = (WeightedConcurrentLfu<int, int, WeightBoundedTimeOrderNode<int, int>, WeightBoundedExpireAfterPolicy<int, int, EventPolicy<int, int>>>)
                     builder.WithExpireAfterWrite(TimeSpan.FromMinutes(10)).Build();
-                await VerifyWeightedConcurrency(cache.Core, scheduler);
+                await VerifyConcurrentWeightAccountingAsync(cache.Core, scheduler);
             }
             else
             {
-                var cache = (WeightedConcurrentLfu<int, int, WeightedAccessOrderNode<int, int>, WeightedAccessOrderPolicy<int, int, EventPolicy<int, int>>>)builder.Build();
-                await VerifyWeightedConcurrency(cache.Core, scheduler);
+                var cache = (WeightedConcurrentLfu<int, int, WeightBoundedAccessOrderNode<int, int>, WeightBoundedAccessOrderPolicy<int, int, EventPolicy<int, int>>>)builder.Build();
+                await VerifyConcurrentWeightAccountingAsync(cache.Core, scheduler);
             }
         }
 
-        private async Task VerifyWeightedConcurrency<N, P>(ConcurrentLfuCore<int, int, N, P, EventPolicy<int, int>> core, BackgroundThreadScheduler scheduler)
+        private async Task VerifyConcurrentWeightAccountingAsync<N, P>(ConcurrentLfuCore<int, int, N, P, EventPolicy<int, int>> core, BackgroundThreadScheduler scheduler)
             where N : LfuNode<int, int>
             where P : struct, INodePolicy<int, int, N, EventPolicy<int, int>>, INodeWeight<N>
         {
@@ -167,9 +167,9 @@ namespace BitFaster.Caching.UnitTests.Lfu
                 await scheduler.Completion;
             }
 
-            new ConcurrentLfuIntegrityChecker<int, int, N, P, EventPolicy<int, int>>(core).Validate(this.output, enforceCountCapacity: false);
+            new ConcurrentLfuIntegrityChecker<int, int, N, P, EventPolicy<int, int>>(core).Validate(this.output, checkEntryBound: false);
             core.DoMaintenance();
-            WeightedConcurrentLfuCoreTests.AssertWeightedState(core);
+            WeightBoundedConcurrentLfuCoreTests.AssertWeightAccounting(core);
         }
 
         //Elapsed 411.6918ms - 0.0004116918ns/op
@@ -640,15 +640,15 @@ namespace BitFaster.Caching.UnitTests.Lfu
             return new ConcurrentLfu<string, string>(1, 9, scheduler, StringComparer.Ordinal);
         }
 
-        private static WeightedConcurrentLfu<int, int, WeightedAccessOrderNode<int, int>, WeightedAccessOrderPolicy<int, int, EventPolicy<int, int>>> CreateWeightedWithBackground(int capacity, Func<int, int, int> calculate)
+        private static WeightedConcurrentLfu<int, int, WeightBoundedAccessOrderNode<int, int>, WeightBoundedAccessOrderPolicy<int, int, EventPolicy<int, int>>> CreateWeightBoundedCacheWithBackgroundScheduler(int capacity, Func<int, int, int> calculateWeight)
         {
             var scheduler = new BackgroundThreadScheduler();
-            var lfu = (WeightedConcurrentLfu<int, int, WeightedAccessOrderNode<int, int>, WeightedAccessOrderPolicy<int, int, EventPolicy<int, int>>>)
+            var lfu = (WeightedConcurrentLfu<int, int, WeightBoundedAccessOrderNode<int, int>, WeightBoundedAccessOrderPolicy<int, int, EventPolicy<int, int>>>)
                 new ConcurrentLfuBuilder<int, int>()
                     .WithCapacity(capacity)
                     .WithConcurrencyLevel(threads)
                     .WithScheduler(scheduler)
-                    .WithWeightedEntries(new TestWeightCalculator<int, int>(calculate))
+                    .WithWeightedEntries(new TestWeightCalculator<int, int>(calculateWeight))
                     .WithEvents()
                     .Build();
             return lfu;
@@ -682,7 +682,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
             RunIntegrityCheck(lfu, this.output);
         }
 
-        private async Task RunWeightedIntegrityCheckAsync(WeightedConcurrentLfu<int, int, WeightedAccessOrderNode<int, int>, WeightedAccessOrderPolicy<int, int, EventPolicy<int, int>>> lfu, int iteration)
+        private async Task RunIntegrityCheckAsync(WeightedConcurrentLfu<int, int, WeightBoundedAccessOrderNode<int, int>, WeightBoundedAccessOrderPolicy<int, int, EventPolicy<int, int>>> lfu, int iteration)
         {
             Log(lfu, iteration, "before");
             if (lfu.Scheduler is BackgroundThreadScheduler s)
@@ -693,13 +693,13 @@ namespace BitFaster.Caching.UnitTests.Lfu
 
             Log(lfu, iteration, "after");
             var core = lfu.Core;
-            new ConcurrentLfuIntegrityChecker<int, int, WeightedAccessOrderNode<int, int>, WeightedAccessOrderPolicy<int, int, EventPolicy<int, int>>, EventPolicy<int, int>>(core)
-                .Validate(this.output, enforceCountCapacity: false);
+            new ConcurrentLfuIntegrityChecker<int, int, WeightBoundedAccessOrderNode<int, int>, WeightBoundedAccessOrderPolicy<int, int, EventPolicy<int, int>>, EventPolicy<int, int>>(core)
+                .Validate(this.output, checkEntryBound: false);
 
-            WeightedConcurrentLfuCoreTests.AssertWeightedState(core);
+            WeightBoundedConcurrentLfuCoreTests.AssertWeightAccounting(core);
             var eviction = lfu.Core.policy.eviction;
-            eviction.WindowWeightedSize.Should().BeLessThanOrEqualTo(eviction.Capacity.Window);
-            eviction.ProtectedWeightedSize.Should().BeLessThanOrEqualTo(eviction.Capacity.Protected);
+            eviction.WindowWeight.Should().BeLessThanOrEqualTo(eviction.Capacity.Window);
+            eviction.ProtectedWeight.Should().BeLessThanOrEqualTo(eviction.Capacity.Protected);
         }
 
         private void Log<K>(ConcurrentLfu<K, string> lfu, int iteration, string stage)
@@ -710,7 +710,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
 #endif
         }
 
-        private void Log<K>(WeightedConcurrentLfu<K, int, WeightedAccessOrderNode<K, int>, WeightedAccessOrderPolicy<K, int, EventPolicy<K, int>>> lfu, int iteration, string stage)
+        private void Log<K>(WeightedConcurrentLfu<K, int, WeightBoundedAccessOrderNode<K, int>, WeightBoundedAccessOrderPolicy<K, int, EventPolicy<K, int>>> lfu, int iteration, string stage)
         {
             this.output.WriteLine($"{stage} iteration {iteration} keys={string.Join(" ", lfu.Keys)}");
 #if DEBUG
@@ -771,7 +771,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
             this.writeBuffer = (MpscBoundedBuffer<N>)writeBufferField.GetValue(cache);
         }
 
-        public void Validate(ITestOutputHelper output, bool enforceCountCapacity = true)
+        public void Validate(ITestOutputHelper output, bool checkEntryBound = true)
         {
             cache.DoMaintenance();
 
@@ -807,7 +807,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
             }
 
             // cache must be within capacity
-            if (enforceCountCapacity)
+            if (checkEntryBound)
             {
                 cache.Count.Should().BeLessThanOrEqualTo(cache.Capacity, "capacity out of valid range");
             }

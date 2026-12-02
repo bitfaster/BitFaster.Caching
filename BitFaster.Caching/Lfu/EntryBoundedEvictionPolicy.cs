@@ -5,10 +5,10 @@ using System.Runtime.CompilerServices;
 
 namespace BitFaster.Caching.Lfu
 {
-    internal sealed class UnweightedEvictionPolicy<K, V> : LfuEvictionPolicy<K, V>
+    internal sealed class EntryBoundedEvictionPolicy<K, V> : LfuEvictionPolicy<K, V>
         where K : notnull
     {
-        internal UnweightedEvictionPolicy(int capacity)
+        internal EntryBoundedEvictionPolicy(int capacity)
             : base(new LfuCapacityPartition(capacity))
         {
         }

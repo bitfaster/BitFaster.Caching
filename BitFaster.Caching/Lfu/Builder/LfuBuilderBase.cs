@@ -22,10 +22,9 @@ namespace BitFaster.Caching.Lfu.Builder
         }
 
         /// <summary>
-        /// Set the maximum number of values to keep in the cache. If more items than this are added, 
-        /// the cache eviction policy will determine which values to remove.
+        /// Set the maximum entry count, or the maximum total weight when a weight calculator is configured.
         /// </summary>
-        /// <param name="capacity">The maximum number of values to keep in the cache.</param>
+        /// <param name="capacity">The capacity in entries or weight units.</param>
         /// <returns>A ConcurrentLfuBuilder</returns>
         public TBuilder WithCapacity(int capacity)
         {

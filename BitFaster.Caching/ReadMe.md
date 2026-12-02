@@ -38,7 +38,7 @@ Optionally configure `ConcurrentLfu` with a [time-based eviction policy](https:/
 - Expire after access
 - Calculate an expiry time per item
 
-`ConcurrentLfuBuilder.WithWeigher(IWeightCalculator<K, V>)` optionally bounds total weight rather than item count: `WithCapacity` becomes the weight budget. The calculator must be thread-safe and return non-negative weights on creation and replacement. Oversized entries are not retained; zero-weight entries do not consume the budget, so `Count` can exceed `Capacity`. Weighting composes with events and all LFU expiry modes, but not scoped or atomic value wrappers.
+LFU caches are entry-bounded by default. To configure a weight-bounded cache, use `WithWeightedEntries(IWeightCalculator<K, V>)`. `WithCapacity` then limits total weight instead of entry count. The calculator must be thread-safe and return non-negative weights on creation and replacement. Oversized entries are not retained; zero-weight entries do not consume the budget, so `Count` can exceed `Capacity`. Weight-bounded eviction composes with events and all LFU expiry modes, but not scoped or atomic value wrappers.
 
 ## Documentation
 
