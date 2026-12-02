@@ -3,14 +3,14 @@ using System.Runtime.CompilerServices;
 
 namespace BitFaster.Caching.Lfu
 {
-    internal struct WeightedAccessOrderPolicy<K, V, E> : INodePolicy<K, V, WeightedAccessOrderNode<K, V>, E>, INodeWeight<WeightedAccessOrderNode<K, V>>
+    internal struct WeightBoundedAccessOrderPolicy<K, V, E> : INodePolicy<K, V, WeightedAccessOrderNode<K, V>, E>, INodeWeight<WeightedAccessOrderNode<K, V>>
         where K : notnull
         where E : struct, IEventPolicy<K, V>
     {
         private readonly IWeightCalculator<K, V> weigher;
-        internal WeightedEvictionPolicy<K, V, WeightedAccessOrderNode<K, V>, WeightedAccessOrderPolicy<K, V, E>> eviction;
+        internal WeightedEvictionPolicy<K, V, WeightedAccessOrderNode<K, V>, WeightBoundedAccessOrderPolicy<K, V, E>> eviction;
 
-        internal WeightedAccessOrderPolicy(IWeightCalculator<K, V> weigher)
+        internal WeightBoundedAccessOrderPolicy(IWeightCalculator<K, V> weigher)
         {
             this.weigher = weigher;
             this.eviction = null!;
@@ -21,7 +21,7 @@ namespace BitFaster.Caching.Lfu
 
         public void Initialize(int capacity)
         {
-            this.eviction = new WeightedEvictionPolicy<K, V, WeightedAccessOrderNode<K, V>, WeightedAccessOrderPolicy<K, V, E>>(capacity);
+            this.eviction = new WeightedEvictionPolicy<K, V, WeightedAccessOrderNode<K, V>, WeightBoundedAccessOrderPolicy<K, V, E>>(capacity);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -101,15 +101,15 @@ namespace BitFaster.Caching.Lfu
         public void SetPolicyWeight(WeightedAccessOrderNode<K, V> node, int weight) => node.PolicyWeight = weight;
     }
 
-    internal struct WeightedExpireAfterPolicy<K, V, E> : INodePolicy<K, V, WeightedTimeOrderNode<K, V>, E>, INodeWeight<WeightedTimeOrderNode<K, V>>
+    internal struct WeightBoundedExpireAfterPolicy<K, V, E> : INodePolicy<K, V, WeightedTimeOrderNode<K, V>, E>, INodeWeight<WeightedTimeOrderNode<K, V>>
         where K : notnull
         where E : struct, IEventPolicy<K, V>
     {
         private readonly IWeightCalculator<K, V> weigher;
         private ExpiryPolicy<K, V> expiry;
-        internal WeightedEvictionPolicy<K, V, WeightedTimeOrderNode<K, V>, WeightedExpireAfterPolicy<K, V, E>> eviction;
+        internal WeightedEvictionPolicy<K, V, WeightedTimeOrderNode<K, V>, WeightBoundedExpireAfterPolicy<K, V, E>> eviction;
 
-        internal WeightedExpireAfterPolicy(IWeightCalculator<K, V> weigher, IExpiryCalculator<K, V> expiryCalculator)
+        internal WeightBoundedExpireAfterPolicy(IWeightCalculator<K, V> weigher, IExpiryCalculator<K, V> expiryCalculator)
         {
             this.weigher = weigher;
             this.expiry = new ExpiryPolicy<K, V>(expiryCalculator);
@@ -121,7 +121,7 @@ namespace BitFaster.Caching.Lfu
 
         public void Initialize(int capacity)
         {
-            this.eviction = new WeightedEvictionPolicy<K, V, WeightedTimeOrderNode<K, V>, WeightedExpireAfterPolicy<K, V, E>>(capacity);
+            this.eviction = new WeightedEvictionPolicy<K, V, WeightedTimeOrderNode<K, V>, WeightBoundedExpireAfterPolicy<K, V, E>>(capacity);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
