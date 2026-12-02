@@ -116,6 +116,51 @@ namespace BitFaster.Caching.UnitTests.Buffers
             outputBuffer[1].Should().Be("2");
             outputBuffer[2].Should().Be("3");
         }
+
+        [Fact]
+        public void DrainToEmptySpanDoesNotRemoveBufferedItems()
+        {
+            buffer.TryAdd("retained").Should().Be(BufferStatus.Success);
+
+            buffer.DrainTo(Span<string>.Empty).Should().Be(0);
+
+            buffer.TryTake(out var item).Should().Be(BufferStatus.Success);
+            item.Should().Be("retained");
+        }
+
+        [Theory]
+        [InlineData(1)]
+        [InlineData(7)]
+        [InlineData(16)]
+        [InlineData(20)]
+        public void DrainToSpanAfterWrappingWritesOnlyWithinDestination(int length)
+        {
+            for (var i = 0; i < 13; i++)
+            {
+                buffer.TryAdd("wrap").Should().Be(BufferStatus.Success);
+                buffer.TryTake(out _).Should().Be(BufferStatus.Success);
+            }
+            for (var i = 0; i < buffer.Capacity; i++)
+            {
+                buffer.TryAdd(i.ToString()).Should().Be(BufferStatus.Success);
+            }
+            var output = new string[length + 4];
+
+            var drained = buffer.DrainTo(output.AsSpan(2, length));
+
+            drained.Should().Be(Math.Min(length, buffer.Capacity));
+            output[0].Should().BeNull();
+            output[1].Should().BeNull();
+            for (var i = 0; i < drained; i++)
+            {
+                output[i + 2].Should().Be(i.ToString());
+            }
+            for (var i = drained + 2; i < output.Length; i++)
+            {
+                output[i].Should().BeNull();
+            }
+            buffer.Count.Should().Be(buffer.Capacity - drained);
+        }
 #endif
 
         [Fact]
