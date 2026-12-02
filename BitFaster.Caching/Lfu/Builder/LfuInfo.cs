@@ -10,7 +10,7 @@ namespace BitFaster.Caching.Lfu.Builder
         where K : notnull
     {
         private object? expiry = null;
-        private object? weigher = null;
+        private object? weightCalculator = null;
 
         public int Capacity { get; set; } = 128;
 
@@ -28,23 +28,23 @@ namespace BitFaster.Caching.Lfu.Builder
 
         public bool WithEvents { get; set; } = false;
 
-        public void SetWeigher<V>(IWeightCalculator<K, V> weigher)
+        public void SetWeightCalculator<V>(IWeightCalculator<K, V> weightCalculator)
         {
-            this.weigher = weigher ?? throw new ArgumentNullException(nameof(weigher));
+            this.weightCalculator = weightCalculator ?? throw new ArgumentNullException(nameof(weightCalculator));
         }
 
-        public IWeightCalculator<K, V>? GetWeigher<V>()
+        public IWeightCalculator<K, V>? GetWeightCalculator<V>()
         {
-            if (this.weigher == null)
+            if (this.weightCalculator == null)
             {
                 return null;
             }
 
-            var calculator = this.weigher as IWeightCalculator<K, V>;
-            if (calculator == null)
-                Throw.InvalidOp($"Incompatible IWeightCalculator value generic type argument, expected {typeof(IWeightCalculator<K, V>)} but found {this.weigher.GetType()}");
+            var weightCalculator = this.weightCalculator as IWeightCalculator<K, V>;
+            if (weightCalculator == null)
+                Throw.InvalidOp($"Incompatible IWeightCalculator value generic type argument, expected {typeof(IWeightCalculator<K, V>)} but found {this.weightCalculator.GetType()}");
 
-            return calculator;
+            return weightCalculator;
         }
 
         public IExpiryCalculator<K, V>? GetExpiry<V>()
