@@ -121,9 +121,9 @@ namespace BitFaster.Caching.Lfu
 
             return (expiryCalculator != null, info.WithEvents) switch
             {
-                (false, false) => new FastConcurrentLfu<K, V, WeightedAccessOrderNode<K, V>, WeightBoundedAccessOrderPolicy<K, V, NoEventPolicy<K, V>>>(
+                (false, false) => new FastWeightedConcurrentLfu<K, V, WeightedAccessOrderNode<K, V>, WeightBoundedAccessOrderPolicy<K, V, NoEventPolicy<K, V>>>(
                     info.ConcurrencyLevel, info.Capacity, info.Scheduler, info.KeyComparer, new WeightBoundedAccessOrderPolicy<K, V, NoEventPolicy<K, V>>(weightCalculator)),
-                (true, false) => new FastConcurrentLfu<K, V, WeightedTimeOrderNode<K, V>, WeightBoundedExpireAfterPolicy<K, V, NoEventPolicy<K, V>>>(
+                (true, false) => new FastWeightedConcurrentLfu<K, V, WeightedTimeOrderNode<K, V>, WeightBoundedExpireAfterPolicy<K, V, NoEventPolicy<K, V>>>(
                     info.ConcurrencyLevel, info.Capacity, info.Scheduler, info.KeyComparer, new WeightBoundedExpireAfterPolicy<K, V, NoEventPolicy<K, V>>(weightCalculator, expiryCalculator!)),
                 (false, true) => new WeightedConcurrentLfu<K, V, WeightedAccessOrderNode<K, V>, WeightBoundedAccessOrderPolicy<K, V, EventPolicy<K, V>>>(
                     info.ConcurrencyLevel, info.Capacity, info.Scheduler, info.KeyComparer, new WeightBoundedAccessOrderPolicy<K, V, EventPolicy<K, V>>(weightCalculator)),

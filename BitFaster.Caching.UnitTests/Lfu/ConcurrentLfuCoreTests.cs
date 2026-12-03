@@ -206,6 +206,23 @@ namespace BitFaster.Caching.UnitTests.Lfu
         }
     }
 
+    public class FastWeightedConcurrentLfuTests : ConcurrentLfuCoreTests
+    {
+        public override ICache<K, V> Create<K, V>()
+        {
+            return new ConcurrentLfuBuilder<K, V>()
+                .WithCapacity(capacity)
+                .WithScheduler(new NullScheduler())
+                .WithWeightedEntries(new TestWeightCalculator<K, V>((k, v) => 1))
+                .Build();
+        }
+
+        internal override void DoMaintenance<K, V>(ICache<K, V> cache)
+        {
+            ((FastWeightedConcurrentLfu<K, V, WeightedAccessOrderNode<K, V>, WeightBoundedAccessOrderPolicy<K, V, NoEventPolicy<K, V>>>)cache).DoMaintenance();
+        }
+    }
+
     public class WeightedConcurrentLfuWrapperTests : ConcurrentLfuCoreTests
     {
         public override ICache<K, V> Create<K, V>()
@@ -952,11 +969,14 @@ namespace BitFaster.Caching.UnitTests.Lfu
 
 #if NET9_0_OR_GREATER
         [Theory]
-        [InlineData(false)]
-        [InlineData(true)]
-        public void AlternateLookupIncreasingWeightPastCapacityEvictsEntry(bool useTryGet)
+        [InlineData(false, false)]
+        [InlineData(false, true)]
+        [InlineData(true, false)]
+        [InlineData(true, true)]
+        public void AlternateLookupIncreasingWeightPastCapacityEvictsEntry(bool useTryGet, bool withEvents)
         {
-            var cache = CreateWeightedStringCache();
+            var cache = CreateWeightedStringCache(withEvents);
+            cache.Comparer.Should().BeSameAs(StringComparer.OrdinalIgnoreCase);
             IAlternateLookup<ReadOnlySpan<char>, string, int> lookup;
             if (useTryGet)
             {
@@ -975,11 +995,13 @@ namespace BitFaster.Caching.UnitTests.Lfu
         }
 
         [Theory]
-        [InlineData(false)]
-        [InlineData(true)]
-        public async Task AsyncAlternateLookupOversizedEntryReturnsValueWithoutEvictingExistingEntry(bool useTryGet)
+        [InlineData(false, false)]
+        [InlineData(false, true)]
+        [InlineData(true, false)]
+        [InlineData(true, true)]
+        public async Task AsyncAlternateLookupOversizedEntryReturnsValueWithoutEvictingExistingEntry(bool useTryGet, bool withEvents)
         {
-            var cache = CreateWeightedStringCache();
+            var cache = CreateWeightedStringCache(withEvents);
             cache.AddOrUpdate("retained", 6);
             IAsyncAlternateLookup<ReadOnlySpan<char>, string, int> lookup;
             if (useTryGet)
@@ -998,15 +1020,15 @@ namespace BitFaster.Caching.UnitTests.Lfu
             cache.Metrics.Value.Evicted.Should().Be(1);
         }
 
-        private static ICache<string, int> CreateWeightedStringCache()
+        private static ICache<string, int> CreateWeightedStringCache(bool withEvents)
         {
-            return new ConcurrentLfuBuilder<string, int>()
+            var builder = new ConcurrentLfuBuilder<string, int>()
                 .WithCapacity(10)
                 .WithScheduler(new ForegroundScheduler())
                 .WithKeyComparer(StringComparer.OrdinalIgnoreCase)
-                .WithWeightedEntries(new TestWeightCalculator<string, int>((k, v) => v))
-                .WithEvents()
-                .Build();
+                .WithWeightedEntries(new TestWeightCalculator<string, int>((k, v) => v));
+
+            return (withEvents ? builder.WithEvents() : builder).Build();
         }
 #endif
     }
