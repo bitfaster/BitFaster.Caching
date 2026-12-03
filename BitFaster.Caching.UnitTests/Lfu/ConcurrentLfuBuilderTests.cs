@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using BitFaster.Caching.Atomic;
 using BitFaster.Caching.Lfu;
 using BitFaster.Caching.Scheduler;
@@ -125,6 +126,39 @@ namespace BitFaster.Caching.UnitTests.Lfu
             cache.Policy.ExpireAfterWrite.HasValue.Should().BeFalse();
             cache.Policy.ExpireAfterAccess.HasValue.Should().BeFalse();
             ((ITimePolicy)cache).TimeToLive.Should().Be(TimeSpan.Zero);
+        }
+
+        [Theory]
+        [InlineData(0L, 4)]
+        [InlineData(3L, 3)]
+        [InlineData(long.MaxValue, 1)]
+        public void TrimWithoutEventsRemovesRequestedWeightAndRetainsZeroWeightEntries(long weightToTrim, int expectedCount)
+        {
+            var cache = CreateWeightedBuilder().Build();
+            cache.AddOrUpdate(0, 0);
+            cache.AddOrUpdate(1, 3);
+            cache.AddOrUpdate(2, 3);
+            cache.AddOrUpdate(3, 3);
+
+            cache.Policy.WeightBoundedEviction.Value.Trim(weightToTrim);
+
+            cache.Count.Should().Be(expectedCount);
+            cache.Keys.Should().Contain(0);
+        }
+
+        [Fact]
+        public async Task TryGetWeightOnAsyncCacheWithExpiryWithoutEventsReturnsUpdatedWeight()
+        {
+            var cache = CreateWeightedBuilder()
+                .WithExpireAfterWrite(TimeSpan.FromMinutes(10))
+                .AsAsyncCache()
+                .Build();
+            await cache.GetOrAddAsync(1, _ => Task.FromResult(2));
+            cache.TryUpdate(1, 7).Should().BeTrue();
+
+            cache.Policy.WeightBoundedEviction.Value.TryGetWeight(1, out var weight).Should().BeTrue();
+
+            weight.Should().Be(7);
         }
 
         [Fact]
@@ -722,8 +756,6 @@ namespace BitFaster.Caching.UnitTests.Lfu
         private static void AssertWeightEvictionWithoutEvents(ICache<int, int> cache)
         {
             cache.Events.HasValue.Should().BeFalse();
-            cache.Policy.Eviction.HasValue.Should().BeTrue();
-            cache.Policy.WeightBoundedEviction.HasValue.Should().BeFalse();
 
             AssertEvictsWhenOverWeightBudget(cache);
         }
@@ -731,8 +763,6 @@ namespace BitFaster.Caching.UnitTests.Lfu
         private static void AssertWeightEvictionWithEvents(ICache<int, int> cache)
         {
             cache.Events.HasValue.Should().BeTrue();
-            cache.Policy.Eviction.HasValue.Should().BeFalse();
-            cache.Policy.WeightBoundedEviction.HasValue.Should().BeTrue();
 
             var removed = new List<ItemRemovedEventArgs<int, int>>();
             cache.Events.Value.ItemRemoved += (sender, args) => removed.Add(args);
@@ -743,6 +773,12 @@ namespace BitFaster.Caching.UnitTests.Lfu
 
         private static void AssertEvictsWhenOverWeightBudget(ICache<int, int> cache)
         {
+            cache.Should().NotBeAssignableTo<IBoundedPolicy>();
+            cache.Policy.Eviction.HasValue.Should().BeFalse();
+            cache.Policy.WeightBoundedEviction.HasValue.Should().BeTrue();
+            cache.Policy.WeightBoundedEviction.Value.Should().BeSameAs(cache);
+            cache.Policy.WeightBoundedEviction.Value.Capacity.Should().Be(10);
+
             cache.AddOrUpdate(1, 6);
             cache.AddOrUpdate(2, 6);
 
