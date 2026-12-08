@@ -23,6 +23,18 @@ namespace BitFaster.Caching.UnitTests.Lfu
         }
 
         [Fact]
+        public void TrimWithoutEventsRemovesRequestedWeightRatherThanEntryCount()
+        {
+            var cache = CreateWeightedBuilder().Build();
+            cache.AddOrUpdate(1, 5);
+            cache.AddOrUpdate(2, 5);
+
+            cache.Policy.WeightBoundedEviction.Value.Trim(5);
+
+            cache.Count.Should().Be(1);
+        }
+
+        [Fact]
         public void BuildWithWeightedEntriesAndEventsRaisesItemRemovedOnWeightEviction()
         {
             var cache = CreateWeightedBuilder()
@@ -722,8 +734,6 @@ namespace BitFaster.Caching.UnitTests.Lfu
         private static void AssertWeightEvictionWithoutEvents(ICache<int, int> cache)
         {
             cache.Events.HasValue.Should().BeFalse();
-            cache.Policy.Eviction.HasValue.Should().BeTrue();
-            cache.Policy.WeightBoundedEviction.HasValue.Should().BeFalse();
 
             AssertEvictsWhenOverWeightBudget(cache);
         }
@@ -731,8 +741,6 @@ namespace BitFaster.Caching.UnitTests.Lfu
         private static void AssertWeightEvictionWithEvents(ICache<int, int> cache)
         {
             cache.Events.HasValue.Should().BeTrue();
-            cache.Policy.Eviction.HasValue.Should().BeFalse();
-            cache.Policy.WeightBoundedEviction.HasValue.Should().BeTrue();
 
             var removed = new List<ItemRemovedEventArgs<int, int>>();
             cache.Events.Value.ItemRemoved += (sender, args) => removed.Add(args);
@@ -743,6 +751,10 @@ namespace BitFaster.Caching.UnitTests.Lfu
 
         private static void AssertEvictsWhenOverWeightBudget(ICache<int, int> cache)
         {
+            var policy = cache.Policy;
+            policy.WeightBoundedEviction.HasValue.Should().BeTrue();
+            policy.Eviction.HasValue.Should().BeFalse();
+
             cache.AddOrUpdate(1, 6);
             cache.AddOrUpdate(2, 6);
 

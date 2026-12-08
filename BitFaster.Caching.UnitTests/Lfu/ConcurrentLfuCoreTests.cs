@@ -220,7 +220,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
 
         internal override void DoMaintenance<K, V>(ICache<K, V> cache)
         {
-            ((WeightedConcurrentLfu<K, V, WeightedAccessOrderNode<K, V>, WeightBoundedAccessOrderPolicy<K, V, EventPolicy<K, V>>>)cache).DoMaintenance();
+            ((WeightedConcurrentLfu<K, V, WeightedAccessOrderNode<K, V>, WeightBoundedAccessOrderPolicy<K, V, EventPolicy<K, V>>, EventPolicy<K, V>>)cache).DoMaintenance();
         }
 
         [Fact]
@@ -367,7 +367,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
         [Fact]
         public void WhenEntrySizeExceedsCapacityExistingItemsAreDeleted()
         {
-            var cache = (WeightedConcurrentLfu<int, int, WeightedAccessOrderNode<int, int>, WeightBoundedAccessOrderPolicy<int, int, EventPolicy<int, int>>>)
+            var cache = (WeightedConcurrentLfu<int, int, WeightedAccessOrderNode<int, int>, WeightBoundedAccessOrderPolicy<int, int, EventPolicy<int, int>>, EventPolicy<int, int>>)
                 new ConcurrentLfuBuilder<int, int>()
                     .WithCapacity(10)
                     .WithScheduler(new TestScheduler())
@@ -923,7 +923,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
             cache.TryGet(5, out var _).Should().BeFalse();
         }
 
-        private static WeightedConcurrentLfu<int, int, WeightedAccessOrderNode<int, int>, WeightBoundedAccessOrderPolicy<int, int, EventPolicy<int, int>>> CreateFullWeightedCache()
+        private static WeightedConcurrentLfu<int, int, WeightedAccessOrderNode<int, int>, WeightBoundedAccessOrderPolicy<int, int, EventPolicy<int, int>>, EventPolicy<int, int>> CreateFullWeightedCache()
         {
             var cache = CreateWeighted();
             cache.AddOrUpdate(0, 0);
@@ -933,14 +933,14 @@ namespace BitFaster.Caching.UnitTests.Lfu
             return cache;
         }
 
-        private static WeightedConcurrentLfu<int, int, WeightedAccessOrderNode<int, int>, WeightBoundedAccessOrderPolicy<int, int, EventPolicy<int, int>>> CreateWeighted(int capacity = 10)
+        private static WeightedConcurrentLfu<int, int, WeightedAccessOrderNode<int, int>, WeightBoundedAccessOrderPolicy<int, int, EventPolicy<int, int>>, EventPolicy<int, int>> CreateWeighted(int capacity = 10)
         {
             return CreateWeighted<int>((k, v) => v, capacity);
         }
 
-        private static WeightedConcurrentLfu<int, V, WeightedAccessOrderNode<int, V>, WeightBoundedAccessOrderPolicy<int, V, EventPolicy<int, V>>> CreateWeighted<V>(Func<int, V, int> calculateWeight, int capacity = 10)
+        private static WeightedConcurrentLfu<int, V, WeightedAccessOrderNode<int, V>, WeightBoundedAccessOrderPolicy<int, V, EventPolicy<int, V>>, EventPolicy<int, V>> CreateWeighted<V>(Func<int, V, int> calculateWeight, int capacity = 10)
         {
-            return (WeightedConcurrentLfu<int, V, WeightedAccessOrderNode<int, V>, WeightBoundedAccessOrderPolicy<int, V, EventPolicy<int, V>>>)
+            return (WeightedConcurrentLfu<int, V, WeightedAccessOrderNode<int, V>, WeightBoundedAccessOrderPolicy<int, V, EventPolicy<int, V>>, EventPolicy<int, V>>)
                 new ConcurrentLfuBuilder<int, V>()
                     .WithConcurrencyLevel(1)
                     .WithCapacity(capacity)
@@ -1026,7 +1026,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
 
         internal override void DoMaintenance<K, V>(ICache<K, V> cache)
         {
-            ((WeightedConcurrentLfu<K, V, WeightedTimeOrderNode<K, V>, WeightBoundedExpireAfterPolicy<K, V, EventPolicy<K, V>>>)cache).DoMaintenance();
+            ((WeightedConcurrentLfu<K, V, WeightedTimeOrderNode<K, V>, WeightBoundedExpireAfterPolicy<K, V, EventPolicy<K, V>>, EventPolicy<K, V>>)cache).DoMaintenance();
         }
 
         [Fact]
@@ -1161,9 +1161,9 @@ namespace BitFaster.Caching.UnitTests.Lfu
             WeightedConcurrentLfuCoreTests.AssertWeightedState(cache.Core);
         }
 
-        private static WeightedConcurrentLfu<int, int, WeightedTimeOrderNode<int, int>, WeightBoundedExpireAfterPolicy<int, int, EventPolicy<int, int>>> CreateWithExpiry(IExpiryCalculator<int, int> expiryCalculator)
+        private static WeightedConcurrentLfu<int, int, WeightedTimeOrderNode<int, int>, WeightBoundedExpireAfterPolicy<int, int, EventPolicy<int, int>>, EventPolicy<int, int>> CreateWithExpiry(IExpiryCalculator<int, int> expiryCalculator)
         {
-            return (WeightedConcurrentLfu<int, int, WeightedTimeOrderNode<int, int>, WeightBoundedExpireAfterPolicy<int, int, EventPolicy<int, int>>>)
+            return (WeightedConcurrentLfu<int, int, WeightedTimeOrderNode<int, int>, WeightBoundedExpireAfterPolicy<int, int, EventPolicy<int, int>>, EventPolicy<int, int>>)
                 new ConcurrentLfuBuilder<int, int>()
                     .WithCapacity(100)
                     .WithScheduler(new NullScheduler())
@@ -1572,7 +1572,7 @@ namespace BitFaster.Caching.UnitTests.Lfu
         [Fact]
         public void TryUpdateThrowingEventHandlerStillPublishesWeightChange()
         {
-            var cache = (WeightedConcurrentLfu<int, int, WeightedAccessOrderNode<int, int>, WeightBoundedAccessOrderPolicy<int, int, EventPolicy<int, int>>>)
+            var cache = (WeightedConcurrentLfu<int, int, WeightedAccessOrderNode<int, int>, WeightBoundedAccessOrderPolicy<int, int, EventPolicy<int, int>>, EventPolicy<int, int>>)
                 new ConcurrentLfuBuilder<int, int>()
                     .WithCapacity(100)
                     .WithScheduler(new NullScheduler())
