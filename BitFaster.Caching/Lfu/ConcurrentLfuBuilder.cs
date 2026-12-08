@@ -88,7 +88,9 @@ namespace BitFaster.Caching.Lfu
             var weightCalculator = info.GetWeightCalculator<V>();
             if (weightCalculator != null)
             {
-                return CreateWeightBounded(info, weightCalculator, expiryCalculator);
+                return info.WithEvents
+                    ? CreateWeightBounded<K, V, EventPolicy<K, V>>(info, weightCalculator, expiryCalculator)
+                    : CreateWeightBounded<K, V, NoEventPolicy<K, V>>(info, weightCalculator, expiryCalculator);
             }
 
             return (info.TimeToExpireAfterWrite.HasValue, info.TimeToExpireAfterAccess.HasValue, expiryCalculator != null, info.WithEvents) switch
@@ -111,25 +113,23 @@ namespace BitFaster.Caching.Lfu
             };
         }
 
-        private static ICache<K, V> CreateWeightBounded<K, V>(LfuInfo<K> info, IWeightCalculator<K, V> weightCalculator, IExpiryCalculator<K, V>? customExpiryCalculator)
+        private static ICache<K, V> CreateWeightBounded<K, V, E>(LfuInfo<K> info, IWeightCalculator<K, V> weightCalculator, IExpiryCalculator<K, V>? customExpiryCalculator)
             where K : notnull
+            where E : struct, IEventPolicy<K, V>
         {
             IExpiryCalculator<K, V>? expiryCalculator =
                 info.TimeToExpireAfterWrite.HasValue ? new ExpireAfterWrite<K, V>(info.TimeToExpireAfterWrite.Value)
                 : info.TimeToExpireAfterAccess.HasValue ? new ExpireAfterAccess<K, V>(info.TimeToExpireAfterAccess.Value)
                 : customExpiryCalculator;
 
-            return (expiryCalculator != null, info.WithEvents) switch
+            if (expiryCalculator == null)
             {
-                (false, false) => new FastConcurrentLfu<K, V, WeightedAccessOrderNode<K, V>, WeightBoundedAccessOrderPolicy<K, V, NoEventPolicy<K, V>>>(
-                    info.ConcurrencyLevel, info.Capacity, info.Scheduler, info.KeyComparer, new WeightBoundedAccessOrderPolicy<K, V, NoEventPolicy<K, V>>(weightCalculator)),
-                (true, false) => new FastConcurrentLfu<K, V, WeightedTimeOrderNode<K, V>, WeightBoundedExpireAfterPolicy<K, V, NoEventPolicy<K, V>>>(
-                    info.ConcurrencyLevel, info.Capacity, info.Scheduler, info.KeyComparer, new WeightBoundedExpireAfterPolicy<K, V, NoEventPolicy<K, V>>(weightCalculator, expiryCalculator!)),
-                (false, true) => new WeightedConcurrentLfu<K, V, WeightedAccessOrderNode<K, V>, WeightBoundedAccessOrderPolicy<K, V, EventPolicy<K, V>>>(
-                    info.ConcurrencyLevel, info.Capacity, info.Scheduler, info.KeyComparer, new WeightBoundedAccessOrderPolicy<K, V, EventPolicy<K, V>>(weightCalculator)),
-                (true, true) => new WeightedConcurrentLfu<K, V, WeightedTimeOrderNode<K, V>, WeightBoundedExpireAfterPolicy<K, V, EventPolicy<K, V>>>(
-                    info.ConcurrencyLevel, info.Capacity, info.Scheduler, info.KeyComparer, new WeightBoundedExpireAfterPolicy<K, V, EventPolicy<K, V>>(weightCalculator, expiryCalculator!)),
-            };
+                return new WeightedConcurrentLfu<K, V, WeightedAccessOrderNode<K, V>, WeightBoundedAccessOrderPolicy<K, V, E>, E>(
+                    info.ConcurrencyLevel, info.Capacity, info.Scheduler, info.KeyComparer, new(weightCalculator));
+            }
+
+            return new WeightedConcurrentLfu<K, V, WeightedTimeOrderNode<K, V>, WeightBoundedExpireAfterPolicy<K, V, E>, E>(
+                info.ConcurrencyLevel, info.Capacity, info.Scheduler, info.KeyComparer, new(weightCalculator, expiryCalculator));
         }
     }
 }

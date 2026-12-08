@@ -8,16 +8,17 @@ using BitFaster.Caching.Scheduler;
 
 namespace BitFaster.Caching.Lfu
 {
-    internal sealed class WeightedConcurrentLfu<K, V, N, P> : ICacheExt<K, V>, IAsyncCacheExt<K, V>, IWeightBoundedPolicy, ITimePolicy, IDiscreteTimePolicy
+    internal sealed class WeightedConcurrentLfu<K, V, N, P, E> : ICacheExt<K, V>, IAsyncCacheExt<K, V>, IWeightBoundedPolicy, ITimePolicy, IDiscreteTimePolicy
         where K : notnull
         where N : LfuNode<K, V>
-        where P : struct, INodePolicy<K, V, N, EventPolicy<K, V>>, INodeWeight<N>
+        where P : struct, INodePolicy<K, V, N, E>, INodeWeight<N>
+        where E : struct, IEventPolicy<K, V>
     {
-        private ConcurrentLfuCore<K, V, N, P, EventPolicy<K, V>> core;
+        private ConcurrentLfuCore<K, V, N, P, E> core;
 
         internal WeightedConcurrentLfu(int concurrencyLevel, int capacity, IScheduler scheduler, IEqualityComparer<K> comparer, P nodePolicy)
         {
-            EventPolicy<K, V> eventPolicy = default;
+            E eventPolicy = default;
             eventPolicy.SetEventSource(this);
             this.core = new(concurrencyLevel, capacity, scheduler, comparer, () => this.DrainBuffers(), nodePolicy, eventPolicy);
         }
@@ -27,12 +28,14 @@ namespace BitFaster.Caching.Lfu
             this.core.DrainBuffers();
         }
 
-        internal ConcurrentLfuCore<K, V, N, P, EventPolicy<K, V>> Core => core;
-        internal ref EventPolicy<K, V> EventPolicyRef => ref this.core.eventPolicy;
+        internal ConcurrentLfuCore<K, V, N, P, E> Core => core;
+        internal ref E EventPolicyRef => ref this.core.eventPolicy;
 
         public int Count => core.Count;
         public Optional<ICacheMetrics> Metrics => core.Metrics;
-        public Optional<ICacheEvents<K, V>> Events => new(new Proxy(this));
+        public Optional<ICacheEvents<K, V>> Events => typeof(E) == typeof(EventPolicy<K, V>)
+            ? new(new Proxy(this))
+            : Optional<ICacheEvents<K, V>>.None();
         public CachePolicy Policy => CreatePolicy();
         public ICollection<K> Keys => core.Keys;
         public int Capacity => core.Capacity;
@@ -220,9 +223,9 @@ namespace BitFaster.Caching.Lfu
 
         private sealed class Proxy : ICacheEvents<K, V>
         {
-            private readonly WeightedConcurrentLfu<K, V, N, P> lfu;
+            private readonly WeightedConcurrentLfu<K, V, N, P, E> lfu;
 
-            internal Proxy(WeightedConcurrentLfu<K, V, N, P> lfu)
+            internal Proxy(WeightedConcurrentLfu<K, V, N, P, E> lfu)
             {
                 this.lfu = lfu;
             }
