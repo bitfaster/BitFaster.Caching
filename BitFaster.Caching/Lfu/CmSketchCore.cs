@@ -37,6 +37,9 @@ namespace BitFaster.Caching.Lfu
     {
         private const long ResetMask = 0x7777777777777777L;
         private const long OneMask = 0x1111111111111111L;
+        private const int WordsPerBlock = 8;
+        private const int MinResizeCapacity = 256;
+        private const int MaxCapacity = int.MaxValue >> 1;
 
         private long[] table;
 #if NET6_0_OR_GREATER
@@ -55,7 +58,8 @@ namespace BitFaster.Caching.Lfu
         /// <param name="comparer">The equality comparer.</param>
         public CmSketchCore(long maximumSize, IEqualityComparer<T> comparer)
         {
-            EnsureCapacity(maximumSize);
+            int maximum = (int)Math.Min(maximumSize, MaxCapacity);
+            Resize(Math.Max(BitOps.CeilingPowerOfTwo(maximum), WordsPerBlock), maximumSize == 0 ? 10 : 10 * maximum);
             this.comparer = comparer;
         }
 
@@ -137,34 +141,56 @@ namespace BitFaster.Caching.Lfu
             size = 0;
         }
 
-        [MemberNotNull(nameof(table))]
-        private void EnsureCapacity(long maximumSize)
+        /// <summary>
+        /// Adjusts the aging window for the specified maximum size. Frequency estimates are retained
+        /// unless a larger counter table is needed, in which case all counts start at zero.
+        /// </summary>
+        /// <param name="maximumSize">The expected maximum number of distinct entries.</param>
+        /// <remarks>
+        /// Unlike construction, explicit sizing uses a minimum of 256 entries. The table never shrinks.
+        /// Do not call this method concurrently with other operations on the sketch.
+        /// </remarks>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="maximumSize"/> is negative.</exception>
+        public void EnsureCapacity(long maximumSize)
         {
-            int maximum = (int)Math.Min(maximumSize, int.MaxValue >> 1);
+            if (maximumSize < 0)
+                Throw.ArgOutOfRange(nameof(maximumSize));
 
+            int maximum = (int)Math.Min(Math.Max(maximumSize, MinResizeCapacity), MaxCapacity);
+            int newSampleSize = (int)Math.Min(10L * maximum, int.MaxValue);
+            int tableCapacity = (blockMask + 1) * WordsPerBlock;
+
+            if (maximum > tableCapacity)
+            {
+                Resize(BitOps.CeilingPowerOfTwo(maximum), newSampleSize);
+            }
+            else if (sampleSize != newSampleSize)
+            {
+                sampleSize = newSampleSize;
+                size = Math.Min(size, sampleSize - 1);
+            }
+        }
+
+        [MemberNotNull(nameof(table))]
+        private void Resize(int length, int newSampleSize)
+        {
 #if NET6_0_OR_GREATER
             I isa = default;
             if (isa.IsAvx2Supported || isa.IsArm64Supported)
             {
-                // over alloc by 8 to give 64 bytes padding, tableAddr is then aligned to 64 bytes
-                const int pad = 8;
-                bool pinned = true;
-                table = GC.AllocateArray<long>(Math.Max(BitOps.CeilingPowerOfTwo(maximum), 8) + pad, pinned);
-
-                tableAddr = (long*)Unsafe.AsPointer(ref table[0]);
-                tableAddr = (long*)((long)tableAddr + (long)tableAddr % 64);
-
-                blockMask = (int)((uint)(table.Length - pad) >> 3) - 1;
+                // Leave room to align the first logical block to a 64-byte cache line.
+                table = GC.AllocateArray<long>(length + WordsPerBlock, pinned: true);
+                nuint address = (nuint)Unsafe.AsPointer(ref table[0]);
+                tableAddr = (long*)((address + 63) & ~(nuint)63);
             }
             else
 #endif
             {
-                table = new long[Math.Max(BitOps.CeilingPowerOfTwo(maximum), 8)];
-                blockMask = (int)((uint)(table.Length) >> 3) - 1;
+                table = new long[length];
             }
 
-            sampleSize = (maximumSize == 0) ? 10 : (10 * maximum);
-
+            blockMask = (length / WordsPerBlock) - 1;
+            sampleSize = newSampleSize;
             size = 0;
         }
 
@@ -268,10 +294,10 @@ namespace BitFaster.Caching.Lfu
         private void Reset()
         {
             // unroll, almost 2x faster
-            int count0 = 0;
-            int count1 = 0;
-            int count2 = 0;
-            int count3 = 0;
+            long count0 = 0;
+            long count1 = 0;
+            long count2 = 0;
+            long count3 = 0;
 
             for (int i = 0; i < table.Length; i += 4)
             {
@@ -288,7 +314,8 @@ namespace BitFaster.Caching.Lfu
 
             count0 = (count0 + count1) + (count2 + count3);
 
-            size = (size - (count0 >> 2)) >> 1;
+            // After a capacity reduction, the retained counters may outweigh the shorter sample.
+            size = (int)Math.Max(0, (size - (count0 >> 2)) >> 1);
         }
 
 #if !NETSTANDARD2_0

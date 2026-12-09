@@ -1,4 +1,5 @@
 ﻿
+using System;
 using System.Collections.Generic;
 using BitFaster.Caching.Lfu;
 using FluentAssertions;
@@ -14,6 +15,83 @@ namespace BitFaster.Caching.UnitTests.Lfu
     // Test with AVX2/ARM64 disabled
     public class CmSketchTests : CmSketchTestBase<DisableHardwareIntrinsics>
     {
+    }
+
+    public class CmSketchEnsureCapacityTests
+    {
+        [Fact]
+        public void EnsureCapacityWithNegativeMaximumThrowsArgumentOutOfRange()
+        {
+            var sketch = new CmSketch<int>(512, EqualityComparer<int>.Default);
+            Action resize = () => sketch.EnsureCapacity(-1);
+
+            resize.Should().Throw<ArgumentOutOfRangeException>().WithParameterName("maximumSize");
+        }
+
+        [Fact]
+        public void EnsureCapacityWithZeroMaximumAppliesMinimumAgingWindow()
+        {
+            var sketch = new CmSketch<int>(0, EqualityComparer<int>.Default);
+
+            sketch.EnsureCapacity(0);
+
+            sketch.ResetSampleSize.Should().Be(2_560);
+        }
+
+        [Theory]
+        [InlineData(256)]
+        [InlineData(300)]
+        [InlineData(512)]
+        public void EnsureCapacityWithinAllocatedTableRetainsHistoryForRequestedWindow(int maximumSize)
+        {
+            var sketch = new CmSketch<int>(300, EqualityComparer<int>.Default);
+            sketch.Increment(1);
+            sketch.Increment(1);
+
+            sketch.EnsureCapacity(maximumSize);
+
+            sketch.EstimateFrequency(1).Should().Be(2);
+            sketch.Size.Should().Be(2);
+            sketch.ResetSampleSize.Should().Be(10 * maximumSize);
+        }
+
+        [Fact]
+        public void EnsureCapacityOnePastLogicalCapacityStartsNewFrequencyHistory()
+        {
+            var sketch = new CmSketch<int>(512, EqualityComparer<int>.Default);
+            sketch.Increment(1);
+            sketch.Increment(1);
+
+            sketch.EnsureCapacity(513);
+
+            sketch.Size.Should().Be(0);
+            sketch.EstimateFrequency(1).Should().Be(0);
+            sketch.ResetSampleSize.Should().Be(5_130);
+            sketch.Increment(1);
+            sketch.EstimateFrequency(1).Should().Be(1);
+        }
+
+        [Fact]
+        public void EnsureCapacityBelowObservedCountAgesRetainedHistoryOnNextIncrement()
+        {
+            var sketch = new CmSketch<int>(4_096, EqualityComparer<int>.Default);
+            const int hotKey = -1;
+            for (int i = 0; i < 15; i++)
+            {
+                sketch.Increment(hotKey);
+            }
+
+            for (int key = 0; key < 8_192; key++)
+            {
+                sketch.Increment(key);
+            }
+
+            sketch.EnsureCapacity(256);
+            sketch.Increment(8_192);
+
+            sketch.EstimateFrequency(hotKey).Should().Be(7);
+            sketch.Size.Should().BeInRange(0, sketch.ResetSampleSize / 2);
+        }
     }
 
     public abstract class CmSketchTestBase<I> where I : struct, IsaProbe
